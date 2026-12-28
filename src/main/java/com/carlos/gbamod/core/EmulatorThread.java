@@ -58,7 +58,7 @@ public final class EmulatorThread extends Thread {
         SourceDataLine line = null;
         try (GbaCore gba = new GbaCore(core, rom, saves)) {
             line = openAudio(OUTPUT_RATE);
-            double rate = gba.sampleRate();
+            Resampler resampler = new Resampler(gba.sampleRate(), OUTPUT_RATE);
             long step = (long) (1_000_000_000L / gba.fps());
             long next = System.nanoTime();
             byte[] bytes = new byte[16384];
@@ -82,10 +82,16 @@ public final class EmulatorThread extends Thread {
                         latest = frame;
                     }
                 }
-                if (line != null && !fastForward) play(line, gba.audio(), gba.audioLength(), rate, bytes);
+                // Con sonido, el ritmo lo marca la tarjeta de audio; sin él, el reloj
+                boolean pacedByAudio = line != null && !fastForward
+                        && play(line, bytes, resampler.convert(gba.audio(), gba.audioLength(), volume, bytes));
 
                 if (++frames % 300 == 0) gba.flushSave(); // cada 5 s aprox.
 
+                if (pacedByAudio) {
+                    next = System.nanoTime();
+                    continue;
+                }
                 next += step;
                 long wait = next - System.nanoTime();
                 if (wait > 0) {
@@ -107,7 +113,7 @@ public final class EmulatorThread extends Thread {
         try {
             AudioFormat format = new AudioFormat(rate, 16, 2, true, false);
             SourceDataLine line = AudioSystem.getSourceDataLine(format);
-            line.open(format, (int) (rate / 8) * 4); // búfer de 125 ms
+            line.open(format, (int) (rate / 12) * 4); // búfer de unos 80 ms
             line.start();
             return line;
         } catch (Exception e) {
@@ -115,20 +121,19 @@ public final class EmulatorThread extends Thread {
         }
     }
 
-    /** Convierte del ritmo de cada consola a 48 kHz y lo envía a los altavoces. */
-    private void play(SourceDataLine line, short[] samples, int length, double rate, byte[] bytes) {
-        float v = volume;
-        int in = length / 2;
-        int out = Math.min((int) Math.round(in * OUTPUT_RATE / rate), bytes.length / 4);
-        for (int i = 0; i < out; i++) {
-            int from = Math.min((int) (i * rate / OUTPUT_RATE), in - 1);
-            for (int channel = 0; channel < 2; channel++) {
-                int value = (int) (samples[from * 2 + channel] * v);
-                bytes[i * 4 + channel * 2] = (byte) value;
-                bytes[i * 4 + channel * 2 + 1] = (byte) (value >> 8);
-            }
+    /**
+     * Espera a que haya hueco y escribe el bloque entero, así el búfer se mantiene lleno.
+     * Devuelve false si el dispositivo de audio no avanza.
+     */
+    private boolean play(SourceDataLine line, byte[] bytes, int count) throws InterruptedException {
+        if (count == 0) return false;
+        long deadline = System.nanoTime() + 200_000_000L;
+        while (running && line.available() < count) {
+            if (System.nanoTime() > deadline) return false;
+            Thread.sleep(1);
         }
-        // Solo lo que quepa, para no bloquear la emulación
-        line.write(bytes, 0, Math.min(out * 4, line.available() & ~3));
+        if (!running) return false;
+        line.write(bytes, 0, count);
+        return true;
     }
 }

@@ -7,6 +7,7 @@ import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 import java.io.IOException;
@@ -17,16 +18,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 public class RomListScreen extends Screen {
+    private final BlockPos machine;
     private final boolean onlyGba;
     private List<Path> roms = List.of();
     private int page;
     private boolean downloading;
     private String status = "";
 
-    public RomListScreen(boolean onlyGba) {
-        super(Component.literal(onlyGba ? "Game Boy Advance" : "Máquina arcade"));
-        this.onlyGba = onlyGba;
+    public RomListScreen(BlockPos machine) {
+        super(Component.literal(machine == null ? "Game Boy Advance" : "Máquina arcade"));
+        this.machine = machine;
+        this.onlyGba = machine == null;
     }
+
+    BlockPos machine() { return machine; }
 
     private boolean accepts(Path file) {
         ConsoleType type = ConsoleType.of(file);
@@ -57,7 +62,7 @@ public class RomListScreen extends Screen {
             ConsoleType type = ConsoleType.of(rom);
             String label = "[" + type.label + "] " + rom.getFileName();
             Button button = Button.builder(Component.literal(label),
-                    b -> minecraft.setScreen(new GbaScreen(rom, onlyGba))).bounds(x, 50 + i * 22, 250, 20).build();
+                    b -> minecraft.setScreen(new GbaScreen(rom, machine))).bounds(x, 50 + i * 22, 250, 20).build();
             button.active = Files.exists(GbaClient.coreFile(type));
             addRenderableWidget(button);
         }

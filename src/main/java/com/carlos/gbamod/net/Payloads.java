@@ -1,0 +1,72 @@
+package com.carlos.gbamod.net;
+
+import com.carlos.gbamod.GbaMod;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+
+/** Mensajes entre cliente y servidor. */
+public final class Payloads {
+    /** Límite de cada trozo: un paquete del cliente al servidor no puede pasar de 32767 bytes. */
+    public static final int CHUNK = 30_000;
+    public static final int MAX_PARTS = 70;
+
+    private Payloads() { }
+
+    private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> type(String name) {
+        return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(GbaMod.MOD_ID, name));
+    }
+
+    /** Servidor -> jugador: tienes la máquina, abre la lista de juegos. */
+    public record Open(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<Open> TYPE = Payloads.type("open");
+        public static final StreamCodec<FriendlyByteBuf, Open> CODEC =
+                CustomPacketPayload.codec((p, b) -> b.writeBlockPos(p.pos), b -> new Open(b.readBlockPos()));
+        @Override public Type<Open> type() { return TYPE; }
+    }
+
+    /** Jugador -> servidor: dejo la máquina. */
+    public record Release(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<Release> TYPE = Payloads.type("release");
+        public static final StreamCodec<FriendlyByteBuf, Release> CODEC =
+                CustomPacketPayload.codec((p, b) -> b.writeBlockPos(p.pos), b -> new Release(b.readBlockPos()));
+        @Override public Type<Release> type() { return TYPE; }
+    }
+
+    /** Servidor -> clientes: esa máquina se ha apagado. */
+    public record Off(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<Off> TYPE = Payloads.type("off");
+        public static final StreamCodec<FriendlyByteBuf, Off> CODEC =
+                CustomPacketPayload.codec((p, b) -> b.writeBlockPos(p.pos), b -> new Off(b.readBlockPos()));
+        @Override public Type<Off> type() { return TYPE; }
+    }
+
+    /** Un trozo de fotograma. Va del jugador al servidor y de este a los espectadores. */
+    public record Frame(BlockPos pos, int sequence, boolean keyframe, int width, int height, float aspect,
+                        int part, int parts, byte[] data) implements CustomPacketPayload {
+        public static final Type<Frame> TYPE = Payloads.type("frame");
+        public static final StreamCodec<FriendlyByteBuf, Frame> CODEC =
+                CustomPacketPayload.codec(Frame::write, Frame::read);
+
+        private void write(FriendlyByteBuf b) {
+            b.writeBlockPos(pos);
+            b.writeVarInt(sequence);
+            b.writeBoolean(keyframe);
+            b.writeVarInt(width);
+            b.writeVarInt(height);
+            b.writeFloat(aspect);
+            b.writeVarInt(part);
+            b.writeVarInt(parts);
+            b.writeByteArray(data);
+        }
+
+        private static Frame read(FriendlyByteBuf b) {
+            return new Frame(b.readBlockPos(), b.readVarInt(), b.readBoolean(), b.readVarInt(), b.readVarInt(),
+                    b.readFloat(), b.readVarInt(), b.readVarInt(), b.readByteArray(CHUNK));
+        }
+
+        @Override public Type<Frame> type() { return TYPE; }
+    }
+}

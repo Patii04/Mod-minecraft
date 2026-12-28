@@ -1,14 +1,22 @@
 package com.carlos.gbamod;
 
+import com.carlos.gbamod.client.ClientSetup;
+import com.carlos.gbamod.net.ArcadeSessions;
+import com.carlos.gbamod.net.Network;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -22,10 +30,24 @@ public class GbaMod {
 
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
     public static final DeferredBlock<ArcadeBlock> ARCADE = BLOCKS.register("arcade",
-            () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL)));
+            () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL).noOcclusion()));
     public static final DeferredItem<BlockItem> ARCADE_ITEM = ITEMS.registerSimpleBlockItem(ARCADE);
 
+    private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
+            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ArcadeBlockEntity>> ARCADE_ENTITY =
+            ENTITIES.register("arcade",
+                    () -> BlockEntityType.Builder.of(ArcadeBlockEntity::new, ARCADE.get()).build(null));
+
     public GbaMod(IEventBus modBus) {
+        ENTITIES.register(modBus);
+        modBus.addListener(Network::register);
+        NeoForge.EVENT_BUS.addListener(ArcadeSessions::onTick);
+        NeoForge.EVENT_BUS.addListener(ArcadeSessions::onLogout);
+        NeoForge.EVENT_BUS.addListener(ArcadeSessions::onStopped);
+        if (FMLEnvironment.dist.isClient()) {
+            ClientSetup.init(modBus);
+        }
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         modBus.addListener(this::addToCreativeTab);

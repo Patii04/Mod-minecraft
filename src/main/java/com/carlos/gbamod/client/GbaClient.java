@@ -5,6 +5,8 @@ import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
 import net.neoforged.fml.loading.FMLPaths;
 
+import net.minecraft.core.BlockPos;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,15 +25,16 @@ public final class GbaClient {
 
     /** La consola portátil: solo juegos de GBA. */
     public static void open() {
-        openList(true);
+        openList(null);
     }
 
     /** El mueble arcade: todas las consolas. */
-    public static void openArcade() {
-        openList(false);
+    static void openArcade(BlockPos machine) {
+        openList(machine);
     }
 
-    private static void openList(boolean onlyGba) {
+    /** machine es null en la consola portátil. */
+    private static void openList(BlockPos machine) {
         try {
             Files.createDirectories(roms());
             Files.createDirectories(saves());
@@ -39,6 +42,6 @@ public final class GbaClient {
         } catch (IOException e) {
             throw new IllegalStateException("No se pudo crear la carpeta gbamod", e);
         }
-        Minecraft.getInstance().setScreen(new RomListScreen(onlyGba));
+        Minecraft.getInstance().setScreen(new RomListScreen(machine));
     }
 }

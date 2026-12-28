@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="gbamod"
-version="0.2.0"
+version="0.3.0"
 displayName="GBA Mod"
 description="Juega a Game Boy Advance dentro de Minecraft."
 

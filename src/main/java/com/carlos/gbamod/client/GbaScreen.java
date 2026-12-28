@@ -1,5 +1,6 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.ConsoleType;
 import com.carlos.gbamod.core.EmulatorThread;
 import com.carlos.gbamod.core.GbaCore;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -15,15 +16,17 @@ import java.nio.file.Path;
 
 public class GbaScreen extends Screen {
     private final Path rom;
-    private final int[] pixels = new int[GbaCore.WIDTH * GbaCore.HEIGHT];
+    private final ConsoleType type;
+    private float aspect = 1.5f;
     private EmulatorThread emulator;
     private DynamicTexture texture;
     private ResourceLocation textureId;
     private int buttons;
 
-    public GbaScreen(Path rom) {
-        super(Component.literal("GBA"));
+    public GbaScreen(Path rom, boolean handheld) {
+        super(Component.literal(handheld ? "Game Boy Advance" : "Máquina arcade"));
         this.rom = rom;
+        this.type = ConsoleType.of(rom);
     }
 
     @Override
@@ -33,9 +36,7 @@ public class GbaScreen extends Screen {
             emulator.setButtons(0);
             return; // init() se repite al cambiar el tamaño de la ventana
         }
-        texture = new DynamicTexture(new NativeImage(GbaCore.WIDTH, GbaCore.HEIGHT, true));
-        textureId = minecraft.getTextureManager().register("gbamod_screen", texture);
-        emulator = new EmulatorThread(GbaClient.coreFile(), rom, GbaClient.saves());
+        emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
         emulator.start();
     }
 
@@ -44,40 +45,74 @@ public class GbaScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         emulator.setVolume(minecraft.options.getSoundSourceVolume(SoundSource.MASTER));
 
-        NativeImage image = texture.getPixels();
-        if (image != null && emulator.copyFrame(pixels)) {
-            for (int y = 0; y < GbaCore.HEIGHT; y++) {
-                for (int x = 0; x < GbaCore.WIDTH; x++) {
-                    image.setPixelRGBA(x, y, pixels[y * GbaCore.WIDTH + x]);
-                }
-            }
-            texture.upload();
-        }
+        EmulatorThread.Frame frame = emulator.pollFrame();
+        if (frame != null) upload(frame);
 
-        // Ampliar la pantalla manteniendo la proporción 3:2
-        float scale = Math.min((width - 20f) / GbaCore.WIDTH, (height - 40f) / GbaCore.HEIGHT);
-        int w = (int) (GbaCore.WIDTH * scale);
-        int h = (int) (GbaCore.HEIGHT * scale);
+        // Ampliar la pantalla manteniendo la proporción de la consola
+        int h = (int) Math.min(height - 40f, (width - 20f) / aspect);
+        int w = (int) (h * aspect);
         int left = (width - w) / 2;
         int top = (height - h) / 2 - 8;
         graphics.fill(left - 4, top - 4, left + w + 4, top + h + 4, 0xFF303040);
-        graphics.blit(textureId, left, top, w, h, 0, 0,
-                GbaCore.WIDTH, GbaCore.HEIGHT, GbaCore.WIDTH, GbaCore.HEIGHT);
+        if (texture != null) {
+            NativeImage image = texture.getPixels();
+            graphics.blit(textureId, left, top, w, h, 0, 0,
+                    image.getWidth(), image.getHeight(), image.getWidth(), image.getHeight());
+        }
 
         String error = emulator.error();
         if (error != null) {
             graphics.drawCenteredString(font, "Error: " + error, width / 2, top + h / 2, 0xFF5555);
         }
-        graphics.drawCenteredString(font,
-                "X=A  Z=B  A=L  S=R  Intro=Start  Borrar=Select  Tab=rápido  F5/F8=estado  Esc=salir",
-                width / 2, top + h + 8, 0xAAAAAA);
+        graphics.drawCenteredString(font, help(), width / 2, top + h + 8, 0xAAAAAA);
         graphics.drawString(font, emulator.message(), 4, 4, 0xFFFF55);
+    }
+
+    private void upload(EmulatorThread.Frame frame) {
+        aspect = frame.aspect();
+        // Algunas consolas cambian de resolución a mitad de juego
+        if (texture == null || texture.getPixels().getWidth() != frame.width()
+                || texture.getPixels().getHeight() != frame.height()) {
+            releaseTexture();
+            texture = new DynamicTexture(new NativeImage(frame.width(), frame.height(), true));
+            textureId = minecraft.getTextureManager().register("gbamod_screen", texture);
+        }
+        NativeImage image = texture.getPixels();
+        for (int y = 0; y < frame.height(); y++) {
+            for (int x = 0; x < frame.width(); x++) {
+                image.setPixelRGBA(x, y, frame.pixels()[y * frame.width() + x]);
+            }
+        }
+        texture.upload();
+    }
+
+    private void releaseTexture() {
+        if (texture != null) {
+            minecraft.getTextureManager().release(textureId);
+            texture = null;
+        }
+    }
+
+    private String help() {
+        String keys = switch (type) {
+            case GB, GBC, NES -> "X=A  Z=B";
+            case GBA -> "X=A  Z=B  A=L  S=R";
+            case SNES -> "X=A  Z=B  V=X  C=Y  A=L  S=R";
+            case VIRTUAL_BOY -> "X=A  Z=B  A=L  S=R  IJKL=cruceta derecha";
+        };
+        return keys + "  Intro=Start  Borrar=Select  Tab=rápido  F5/F8=estado  Esc=salir";
     }
 
     private static int buttonFor(int key) {
         return switch (key) {
             case GLFW.GLFW_KEY_X -> GbaCore.A;
             case GLFW.GLFW_KEY_Z -> GbaCore.B;
+            case GLFW.GLFW_KEY_C -> GbaCore.Y;
+            case GLFW.GLFW_KEY_V -> GbaCore.X;
+            case GLFW.GLFW_KEY_I -> GbaCore.UP2;
+            case GLFW.GLFW_KEY_K -> GbaCore.DOWN2;
+            case GLFW.GLFW_KEY_J -> GbaCore.LEFT2;
+            case GLFW.GLFW_KEY_L -> GbaCore.RIGHT2;
             case GLFW.GLFW_KEY_A -> GbaCore.L;
             case GLFW.GLFW_KEY_S -> GbaCore.R;
             case GLFW.GLFW_KEY_ENTER -> GbaCore.START;
@@ -128,7 +163,7 @@ public class GbaScreen extends Screen {
         if (emulator != null) {
             emulator.shutdown();
             emulator = null;
-            minecraft.getTextureManager().release(textureId);
+            releaseTexture();
         }
     }
 

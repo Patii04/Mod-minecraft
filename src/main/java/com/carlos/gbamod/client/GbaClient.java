@@ -1,5 +1,6 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.ConsoleType;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
 import net.neoforged.fml.loading.FMLPaths;
@@ -15,19 +16,29 @@ public final class GbaClient {
     static Path roms() { return root().resolve("roms"); }
     static Path saves() { return root().resolve("saves"); }
 
-    static Path coreFile() {
+    static Path coreFile(ConsoleType type) {
         String extension = Platform.isWindows() ? ".dll" : Platform.isMac() ? ".dylib" : ".so";
-        return root().resolve("core").resolve("mgba_libretro" + extension);
+        return root().resolve("core").resolve(type.core + "_libretro" + extension);
     }
 
+    /** La consola portátil: solo juegos de GBA. */
     public static void open() {
+        openList(true);
+    }
+
+    /** El mueble arcade: todas las consolas. */
+    public static void openArcade() {
+        openList(false);
+    }
+
+    private static void openList(boolean onlyGba) {
         try {
             Files.createDirectories(roms());
             Files.createDirectories(saves());
-            Files.createDirectories(coreFile().getParent());
+            Files.createDirectories(root().resolve("core"));
         } catch (IOException e) {
             throw new IllegalStateException("No se pudo crear la carpeta gbamod", e);
         }
-        Minecraft.getInstance().setScreen(new RomListScreen());
+        Minecraft.getInstance().setScreen(new RomListScreen(onlyGba));
     }
 }

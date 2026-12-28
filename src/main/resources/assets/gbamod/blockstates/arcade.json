@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "gbamod:block/arcade"
+    },
+    "facing=east": {
+      "model": "gbamod:block/arcade",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "gbamod:block/arcade",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "gbamod:block/arcade",
+      "y": 270
+    }
+  }
+}

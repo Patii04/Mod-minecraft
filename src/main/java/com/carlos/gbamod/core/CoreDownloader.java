@@ -12,8 +12,8 @@ import java.util.zip.ZipInputStream;
 
 /** Descarga el zip oficial de libretro y extrae el núcleo en target. */
 public final class CoreDownloader {
-    public static final String WINDOWS_X64 =
-            "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip";
+    /** Carpeta oficial; a cada nombre de archivo se le añade ".zip". */
+    public static final String WINDOWS_X64 = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/";
 
     private CoreDownloader() { }
 

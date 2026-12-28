@@ -8,8 +8,10 @@ import java.nio.file.Path;
 /** Ejecuta el emulador a su ritmo (unos 59,7 fps), aparte del hilo de Minecraft. */
 public final class EmulatorThread extends Thread {
     private final Path core, rom, saves;
-    private final int[] shared = new int[GbaCore.WIDTH * GbaCore.HEIGHT];
-    private boolean newFrame;
+    /** Un fotograma listo para dibujar. */
+    public record Frame(int width, int height, float aspect, int[] pixels) { }
+    private static final int OUTPUT_RATE = 48_000;
+    private Frame latest;
 
     private volatile boolean running = true;
     private volatile int buttons;
@@ -20,7 +22,7 @@ public final class EmulatorThread extends Thread {
     private volatile String error;
 
     public EmulatorThread(Path core, Path rom, Path saves) {
-        super("GBA emulator");
+        super("Emulador gbamod");
         this.core = core;
         this.rom = rom;
         this.saves = saves;
@@ -35,12 +37,11 @@ public final class EmulatorThread extends Thread {
     public String message() { return message; }
     public String error() { return error; }
 
-    /** Copia el último fotograma en target. Devuelve false si no hay uno nuevo. */
-    public synchronized boolean copyFrame(int[] target) {
-        if (!newFrame) return false;
-        System.arraycopy(shared, 0, target, 0, shared.length);
-        newFrame = false;
-        return true;
+    /** Devuelve el fotograma más reciente, o null si no hay uno nuevo. */
+    public synchronized Frame pollFrame() {
+        Frame frame = latest;
+        latest = null;
+        return frame;
     }
 
     public void shutdown() {
@@ -56,7 +57,8 @@ public final class EmulatorThread extends Thread {
     public void run() {
         SourceDataLine line = null;
         try (GbaCore gba = new GbaCore(core, rom, saves)) {
-            line = openAudio((float) gba.sampleRate());
+            line = openAudio(OUTPUT_RATE);
+            double rate = gba.sampleRate();
             long step = (long) (1_000_000_000L / gba.fps());
             long next = System.nanoTime();
             byte[] bytes = new byte[16384];
@@ -74,11 +76,13 @@ public final class EmulatorThread extends Thread {
 
                 int repeat = fastForward ? 4 : 1;
                 for (int i = 0; i < repeat; i++) gba.runFrame(buttons);
-                synchronized (this) {
-                    System.arraycopy(gba.frame(), 0, shared, 0, shared.length);
-                    newFrame = true;
+                if (gba.width() > 0) {
+                    Frame frame = new Frame(gba.width(), gba.height(), gba.aspect(), gba.frame().clone());
+                    synchronized (this) {
+                        latest = frame;
+                    }
                 }
-                if (line != null && !fastForward) play(line, gba.audio(), gba.audioLength(), bytes);
+                if (line != null && !fastForward) play(line, gba.audio(), gba.audioLength(), rate, bytes);
 
                 if (++frames % 300 == 0) gba.flushSave(); // cada 5 s aprox.
 
@@ -111,15 +115,20 @@ public final class EmulatorThread extends Thread {
         }
     }
 
-    private void play(SourceDataLine line, short[] samples, int length, byte[] bytes) {
+    /** Convierte del ritmo de cada consola a 48 kHz y lo envía a los altavoces. */
+    private void play(SourceDataLine line, short[] samples, int length, double rate, byte[] bytes) {
         float v = volume;
-        int count = Math.min(length, bytes.length / 2);
-        for (int i = 0; i < count; i++) {
-            int s = (int) (samples[i] * v);
-            bytes[i * 2] = (byte) s;
-            bytes[i * 2 + 1] = (byte) (s >> 8);
+        int in = length / 2;
+        int out = Math.min((int) Math.round(in * OUTPUT_RATE / rate), bytes.length / 4);
+        for (int i = 0; i < out; i++) {
+            int from = Math.min((int) (i * rate / OUTPUT_RATE), in - 1);
+            for (int channel = 0; channel < 2; channel++) {
+                int value = (int) (samples[from * 2 + channel] * v);
+                bytes[i * 4 + channel * 2] = (byte) value;
+                bytes[i * 4 + channel * 2 + 1] = (byte) (value >> 8);
+            }
         }
         // Solo lo que quepa, para no bloquear la emulación
-        line.write(bytes, 0, Math.min(count * 2, line.available() & ~3));
+        line.write(bytes, 0, Math.min(out * 4, line.available() & ~3));
     }
 }

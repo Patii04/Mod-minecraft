@@ -1,0 +1,59 @@
+package com.carlos.gbamod.client;
+
+import com.carlos.gbamod.ArcadeBlock;
+import com.carlos.gbamod.ArcadeBlockEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.world.phys.AABB;
+import org.joml.Matrix4f;
+
+/** Dibuja la partida en la pantalla del mueble. */
+public class ArcadeRenderer implements BlockEntityRenderer<ArcadeBlockEntity> {
+    // Hueco de la pantalla en el modelo (mirando al norte), en bloques
+    private static final float WIDTH = 14 / 16f, HEIGHT = 11 / 16f;
+    private static final float CENTER_Y = 1 + 7.5f / 16f;
+    private static final float Z = 2.9f / 16f;
+
+    public ArcadeRenderer(BlockEntityRendererProvider.Context context) { }
+
+    @Override
+    public void render(ArcadeBlockEntity entity, float partialTick, PoseStack pose,
+                       MultiBufferSource buffers, int light, int overlay) {
+        ArcadeClient.Cabinet cabinet = ArcadeClient.cabinet(entity.getBlockPos());
+        if (cabinet == null || cabinet.screen.id() == null) return;
+
+        float aspect = cabinet.screen.aspect;
+        float h = Math.min(HEIGHT, WIDTH / aspect);
+        float w = h * aspect;
+        float left = 0.5f + w / 2, right = 0.5f - w / 2; // "left" es la izquierda del que mira
+        float top = CENTER_Y + h / 2, bottom = CENTER_Y - h / 2;
+
+        pose.pushPose();
+        pose.translate(0.5, 0, 0.5);
+        pose.mulPose(Axis.YP.rotationDegrees(180 - entity.getBlockState().getValue(ArcadeBlock.FACING).toYRot()));
+        pose.translate(-0.5, 0, -0.5);
+        Matrix4f matrix = pose.last().pose();
+        VertexConsumer vertices = buffers.getBuffer(RenderType.text(cabinet.screen.id()));
+        vertex(vertices, matrix, left, top, 0, 0);
+        vertex(vertices, matrix, left, bottom, 0, 1);
+        vertex(vertices, matrix, right, bottom, 1, 1);
+        vertex(vertices, matrix, right, top, 1, 0);
+        pose.popPose();
+    }
+
+    private static void vertex(VertexConsumer vertices, Matrix4f matrix, float x, float y, float u, float v) {
+        // Luz máxima: la pantalla brilla aunque sea de noche
+        vertices.addVertex(matrix, x, y, Z).setColor(255, 255, 255, 255).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+    }
+
+    // La pantalla está en el bloque de arriba: no dejar de dibujarla al mirar solo allí
+    public AABB getRenderBoundingBox(ArcadeBlockEntity entity) {
+        return new AABB(entity.getBlockPos()).expandTowards(0, 1, 0);
+    }
+}

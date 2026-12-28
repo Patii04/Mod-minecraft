@@ -23,7 +23,7 @@ X = A, Z = B, V = X, C = Y, A = L, S = R, Intro = Start, Borrar = Select, flecha
 IJKL = cruceta derecha (Virtual Boy), Tab = rápido, F5/F8 = guardar/cargar estado, Esc = salir.
 
 ## Pendiente
-Pantalla visible para otros (fase 2), límites y un jugador por máquina (fases 2 y 3), DS (fase 4).
+Sonido para espectadores, segundo jugador, límites configurables (fase 3), DS (fase 4).
 
 ## Licencias
 Los emuladores (mGBA, Nestopia, Snes9x, Beetle VB) no van incluidos. Snes9x no permite uso comercial.

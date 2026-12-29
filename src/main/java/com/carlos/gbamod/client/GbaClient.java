@@ -1,5 +1,6 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
@@ -12,7 +13,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class GbaClient {
+    private static Bindings bindings;
+
     private GbaClient() { }
+
+    static Bindings bindings() {
+        if (bindings == null) bindings = new Bindings(root().resolve("controles.properties"));
+        return bindings;
+    }
 
     static Path root() { return FMLPaths.GAMEDIR.get().resolve("gbamod"); }
     static Path roms() { return root().resolve("roms"); }

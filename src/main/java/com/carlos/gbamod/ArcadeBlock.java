@@ -104,7 +104,11 @@ public class ArcadeBlock extends HorizontalDirectionalBlock implements EntityBlo
                                                Player player, BlockHitResult hit) {
         if (player instanceof ServerPlayer serverPlayer) {
             BlockPos lower = state.getValue(HALF) == DoubleBlockHalf.LOWER ? pos : pos.below();
-            ArcadeSessions.request(serverPlayer, lower);
+            if (player.isShiftKeyDown()) {
+                ArcadeSessions.toggleListen(serverPlayer, lower);
+            } else {
+                ArcadeSessions.request(serverPlayer, lower);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

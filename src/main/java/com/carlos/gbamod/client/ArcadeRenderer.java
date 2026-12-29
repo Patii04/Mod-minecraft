@@ -5,6 +5,7 @@ import com.carlos.gbamod.ArcadeBlockEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -20,30 +21,48 @@ public class ArcadeRenderer implements BlockEntityRenderer<ArcadeBlockEntity> {
     private static final float CENTER_Y = 1 + 7.5f / 16f;
     private static final float Z = 2.9f / 16f;
 
-    public ArcadeRenderer(BlockEntityRendererProvider.Context context) { }
+    private final Font font;
+
+    public ArcadeRenderer(BlockEntityRendererProvider.Context context) {
+        this.font = context.getFont();
+    }
 
     @Override
     public void render(ArcadeBlockEntity entity, float partialTick, PoseStack pose,
                        MultiBufferSource buffers, int light, int overlay) {
-        ArcadeClient.Cabinet cabinet = ArcadeClient.cabinet(entity.getBlockPos());
-        if (cabinet == null || cabinet.screen.id() == null) return;
-
-        float aspect = cabinet.screen.aspect;
-        float h = Math.min(HEIGHT, WIDTH / aspect);
-        float w = h * aspect;
-        float left = 0.5f + w / 2, right = 0.5f - w / 2; // "left" es la izquierda del que mira
-        float top = CENTER_Y + h / 2, bottom = CENTER_Y - h / 2;
-
         pose.pushPose();
         pose.translate(0.5, 0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180 - entity.getBlockState().getValue(ArcadeBlock.FACING).toYRot()));
         pose.translate(-0.5, 0, -0.5);
-        Matrix4f matrix = pose.last().pose();
-        VertexConsumer vertices = buffers.getBuffer(RenderType.text(cabinet.screen.id()));
-        vertex(vertices, matrix, left, top, 0, 0);
-        vertex(vertices, matrix, left, bottom, 0, 1);
-        vertex(vertices, matrix, right, bottom, 1, 1);
-        vertex(vertices, matrix, right, top, 1, 0);
+        marquee(ArcadeClient.name(entity.getBlockPos()), pose, buffers);
+
+        ArcadeClient.Cabinet cabinet = ArcadeClient.cabinet(entity.getBlockPos());
+        if (cabinet != null && cabinet.screen.id() != null) {
+            float aspect = cabinet.screen.aspect;
+            float h = Math.min(HEIGHT, WIDTH / aspect);
+            float w = h * aspect;
+            float left = 0.5f + w / 2, right = 0.5f - w / 2; // "left" es la izquierda del que mira
+            float top = CENTER_Y + h / 2, bottom = CENTER_Y - h / 2;
+            Matrix4f matrix = pose.last().pose();
+            VertexConsumer vertices = buffers.getBuffer(RenderType.text(cabinet.screen.id()));
+            vertex(vertices, matrix, left, top, 0, 0);
+            vertex(vertices, matrix, left, bottom, 0, 1);
+            vertex(vertices, matrix, right, bottom, 1, 1);
+            vertex(vertices, matrix, right, top, 1, 0);
+        }
+        pose.popPose();
+    }
+
+    /** "ARCADE" o el nombre de quien juega, en el cartel de arriba. */
+    private void marquee(String text, PoseStack pose, MultiBufferSource buffers) {
+        int width = font.width(text);
+        float scale = Math.min(1.2f / 16 / 8, 12.5f / 16 / Math.max(1, width));
+        pose.pushPose();
+        pose.translate(0.5, 1 + 15 / 16.0, 0.7 / 16.0);
+        pose.mulPose(Axis.YP.rotationDegrees(180));
+        pose.scale(scale, -scale, scale);
+        font.drawInBatch(text, -width / 2f, -3.5f, 0xFF201030, false, pose.last().pose(), buffers,
+                Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
         pose.popPose();
     }
 

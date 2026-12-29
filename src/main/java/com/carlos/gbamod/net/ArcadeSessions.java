@@ -1,6 +1,7 @@
 package com.carlos.gbamod.net;
 
 import com.carlos.gbamod.ArcadeBlock;
+import com.carlos.gbamod.Config;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
@@ -15,37 +16,90 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/** En el servidor: quién está usando cada máquina y a quién se reenvía su imagen. */
+/** En el servidor: quién usa cada máquina, quién la ve y quién la escucha. */
 public final class ArcadeSessions {
     private static final double PLAY_DISTANCE = 8;
-    private static final double VIEW_DISTANCE = 16;
-    private static final Map<GlobalPos, UUID> USERS = new HashMap<>();
+    private static final double LISTEN_DISTANCE = 10;
+
+    private static final class Session {
+        final UUID user;
+        final Set<UUID> viewers = new HashSet<>();
+        final Set<UUID> rejected = new HashSet<>();
+        Session(UUID user) { this.user = user; }
+    }
+
+    private static final Map<GlobalPos, Session> SESSIONS = new HashMap<>();
+    /** Cada jugador escucha como mucho una máquina. */
+    private static final Map<UUID, GlobalPos> LISTENING = new HashMap<>();
 
     private ArcadeSessions() { }
 
+    private static GlobalPos at(ServerPlayer player, BlockPos pos) {
+        return GlobalPos.of(player.level().dimension(), pos);
+    }
+
+    private static void tell(ServerPlayer player, String text) {
+        player.displayClientMessage(Component.literal(text), true);
+    }
+
     public static void request(ServerPlayer player, BlockPos pos) {
-        GlobalPos machine = GlobalPos.of(player.level().dimension(), pos);
-        UUID user = USERS.get(machine);
-        if (user != null && !user.equals(player.getUUID())) {
-            player.displayClientMessage(Component.literal("Máquina ocupada"), true);
+        GlobalPos machine = at(player, pos);
+        Session session = SESSIONS.get(machine);
+        if (session != null && !session.user.equals(player.getUUID())) {
+            tell(player, "Máquina ocupada (agáchate y haz clic para escucharla)");
             return;
         }
         // Un jugador solo puede ocupar una máquina
-        List<GlobalPos> others = USERS.entrySet().stream()
-                .filter(e -> e.getValue().equals(player.getUUID()) && !e.getKey().equals(machine))
+        List<GlobalPos> others = SESSIONS.entrySet().stream()
+                .filter(e -> e.getValue().user.equals(player.getUUID()) && !e.getKey().equals(machine))
                 .map(Map.Entry::getKey).toList();
         others.forEach(other -> free(player.server, other));
-        USERS.put(machine, player.getUUID());
-        PacketDistributor.sendToPlayer(player, new Payloads.Open(pos));
+        if (session == null) {
+            if (SESSIONS.size() >= Config.MAX_MACHINES.get()) {
+                tell(player, "Límite de máquinas en uso: " + Config.MAX_MACHINES.get());
+                return;
+            }
+            stopListening(player);
+            session = new Session(player.getUUID());
+            SESSIONS.put(machine, session);
+            updateViewers(player.server, machine, session);
+        }
+        PacketDistributor.sendToPlayer(player, new Payloads.Open(pos, Config.FPS.get()));
+    }
+
+    public static void toggleListen(ServerPlayer player, BlockPos pos) {
+        GlobalPos machine = at(player, pos);
+        Session session = SESSIONS.get(machine);
+        if (session == null) {
+            tell(player, "Nadie está jugando en esta máquina");
+        } else if (session.user.equals(player.getUUID())) {
+            tell(player, "Es tu máquina");
+        } else if (machine.equals(LISTENING.get(player.getUUID()))) {
+            stopListening(player);
+            tell(player, "Máquina silenciada");
+        } else {
+            stopListening(player);
+            LISTENING.put(player.getUUID(), machine);
+            PacketDistributor.sendToPlayer(player, new Payloads.Listen(pos, true));
+            tell(player, "Escuchando esta máquina");
+        }
+    }
+
+    private static void stopListening(ServerPlayer player) {
+        GlobalPos old = LISTENING.remove(player.getUUID());
+        if (old != null) PacketDistributor.sendToPlayer(player, new Payloads.Listen(old.pos(), false));
     }
 
     static void release(ServerPlayer player, BlockPos pos) {
-        GlobalPos machine = GlobalPos.of(player.level().dimension(), pos);
-        if (player.getUUID().equals(USERS.get(machine))) free(player.server, machine);
+        GlobalPos machine = at(player, pos);
+        Session session = SESSIONS.get(machine);
+        if (session != null && session.user.equals(player.getUUID())) free(player.server, machine);
     }
 
     public static void blockRemoved(ServerLevel level, BlockPos pos) {
@@ -53,28 +107,64 @@ public final class ArcadeSessions {
     }
 
     private static void free(MinecraftServer server, GlobalPos machine) {
-        UUID user = USERS.remove(machine);
-        if (user == null) return;
+        Session session = SESSIONS.remove(machine);
+        if (session == null) return;
+        LISTENING.values().removeIf(machine::equals);
         ServerLevel level = server.getLevel(machine.dimension());
         if (level == null) return;
         Payloads.Off off = new Payloads.Off(machine.pos());
         for (ServerPlayer player : level.players()) {
-            // Al que jugaba se le avisa siempre, para que cierre la pantalla
-            if (player.getUUID().equals(user) || near(player, machine.pos(), VIEW_DISTANCE * 2)) {
-                PacketDistributor.sendToPlayer(player, off);
+            PacketDistributor.sendToPlayer(player, off);
+        }
+    }
+
+    /** Mantiene la lista de espectadores: los que ya estaban y siguen cerca, más huecos libres. */
+    private static void updateViewers(MinecraftServer server, GlobalPos machine, Session session) {
+        ServerLevel level = server.getLevel(machine.dimension());
+        ServerPlayer user = server.getPlayerList().getPlayer(session.user);
+        if (level == null || user == null) return;
+        double distance = Config.VIEW_DISTANCE.get();
+        session.viewers.removeIf(id -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            return player == null || player.level() != level || !near(player, machine.pos(), distance);
+        });
+        for (ServerPlayer player : level.players()) {
+            UUID id = player.getUUID();
+            if (player == user || session.viewers.contains(id)) continue;
+            if (!near(player, machine.pos(), distance)) {
+                session.rejected.remove(id);
+            } else if (session.viewers.size() < Config.MAX_VIEWERS.get()) {
+                session.viewers.add(id);
+                PacketDistributor.sendToPlayer(player,
+                        new Payloads.Playing(machine.pos(), user.getGameProfile().getName()));
+            } else if (session.rejected.add(id)) {
+                tell(player, "Esa máquina ya tiene el máximo de espectadores");
             }
         }
     }
 
+    private static Session ownedBy(ServerPlayer sender, BlockPos pos) {
+        Session session = SESSIONS.get(at(sender, pos));
+        return session != null && session.user.equals(sender.getUUID()) ? session : null;
+    }
+
     /** Reenvía un trozo de imagen solo si quien lo manda es quien está jugando. */
     static void relay(ServerPlayer sender, Payloads.Frame frame) {
-        GlobalPos machine = GlobalPos.of(sender.level().dimension(), frame.pos());
-        if (!sender.getUUID().equals(USERS.get(machine))) return;
-        if (frame.parts() < 1 || frame.parts() > Payloads.MAX_PARTS
+        Session session = ownedBy(sender, frame.pos());
+        if (session == null || frame.parts() < 1 || frame.parts() > Payloads.MAX_PARTS
                 || frame.part() < 0 || frame.part() >= frame.parts()) return;
+        for (UUID id : session.viewers) {
+            ServerPlayer player = sender.server.getPlayerList().getPlayer(id);
+            if (player != null) PacketDistributor.sendToPlayer(player, frame);
+        }
+    }
+
+    static void relayAudio(ServerPlayer sender, Payloads.Audio audio) {
+        if (ownedBy(sender, audio.pos()) == null) return;
+        GlobalPos machine = at(sender, audio.pos());
         for (ServerPlayer player : sender.serverLevel().players()) {
-            if (player != sender && near(player, frame.pos(), VIEW_DISTANCE)) {
-                PacketDistributor.sendToPlayer(player, frame);
+            if (machine.equals(LISTENING.get(player.getUUID())) && near(player, audio.pos(), LISTEN_DISTANCE)) {
+                PacketDistributor.sendToPlayer(player, audio);
             }
         }
     }
@@ -85,27 +175,31 @@ public final class ArcadeSessions {
 
     public static void onTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
-        if (server.getTickCount() % 10 != 0 || USERS.isEmpty()) return;
-        for (Map.Entry<GlobalPos, UUID> entry : new ArrayList<>(USERS.entrySet())) {
+        if (server.getTickCount() % 10 != 0 || SESSIONS.isEmpty()) return;
+        for (Map.Entry<GlobalPos, Session> entry : new ArrayList<>(SESSIONS.entrySet())) {
             GlobalPos machine = entry.getKey();
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getValue());
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getValue().user);
             ServerLevel level = server.getLevel(machine.dimension());
             if (player == null || !player.isAlive() || player.level() != level
                     || !near(player, machine.pos(), PLAY_DISTANCE)
                     || !(level.getBlockState(machine.pos()).getBlock() instanceof ArcadeBlock)) {
                 free(server, machine);
+            } else {
+                updateViewers(server, machine, entry.getValue());
             }
         }
     }
 
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        List<GlobalPos> mine = USERS.entrySet().stream()
-                .filter(e -> e.getValue().equals(player.getUUID())).map(Map.Entry::getKey).toList();
+        LISTENING.remove(player.getUUID());
+        List<GlobalPos> mine = SESSIONS.entrySet().stream()
+                .filter(e -> e.getValue().user.equals(player.getUUID())).map(Map.Entry::getKey).toList();
         mine.forEach(machine -> free(player.server, machine));
     }
 
     public static void onStopped(ServerStoppedEvent event) {
-        USERS.clear();
+        SESSIONS.clear();
+        LISTENING.clear();
     }
 }

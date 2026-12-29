@@ -1,24 +1,30 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.Action;
+import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
 import com.carlos.gbamod.core.EmulatorThread;
-import com.carlos.gbamod.core.GbaCore;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
-import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
 
 public class GbaScreen extends Screen {
     private final Path rom;
     private final ConsoleType type;
     private final BlockPos machine;
     private final ScreenTexture screen = new ScreenTexture();
+    private final Bindings bindings = GbaClient.bindings();
+    private final Set<Integer> keys = new HashSet<>();
+    private Set<Action> before = EnumSet.noneOf(Action.class);
     private EmulatorThread emulator;
-    private int buttons;
+    private long comboSince;
 
     public GbaScreen(Path rom, BlockPos machine) {
         super(Component.literal(machine == null ? "Game Boy Advance" : "Máquina arcade"));
@@ -31,24 +37,78 @@ public class GbaScreen extends Screen {
 
     @Override
     protected void init() {
-        buttons = 0;
-        if (emulator != null) {
-            emulator.setButtons(0);
-            return; // init() se repite al cambiar el tamaño de la ventana
-        }
+        keys.clear();
+        if (emulator != null) return; // init() se repite al cambiar el tamaño de la ventana
         emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
+        if (machine != null) emulator.enableTap();
+        before = actions(Gamepad.pressed()); // lo que ya venía pulsado no cuenta
         emulator.start();
+    }
+
+    /** Qué acciones están activas ahora mismo, juntando teclado y mando. */
+    private Set<Action> actions(Set<Integer> pad) {
+        Set<Action> active = EnumSet.noneOf(Action.class);
+        for (Action action : Action.values()) {
+            if (keys.contains(bindings.get(action, type, false)) || pad.contains(bindings.get(action, type, true))) {
+                active.add(action);
+            }
+        }
+        if (pad.contains(Gamepad.STICK_UP)) active.add(Action.UP);
+        if (pad.contains(Gamepad.STICK_DOWN)) active.add(Action.DOWN);
+        if (pad.contains(Gamepad.STICK_LEFT)) active.add(Action.LEFT);
+        if (pad.contains(Gamepad.STICK_RIGHT)) active.add(Action.RIGHT);
+        return active;
+    }
+
+    /** Devuelve false si se ha pedido salir. */
+    private boolean input() {
+        Set<Integer> pad = minecraft.isWindowActive() ? Gamepad.pressed() : new HashSet<>();
+        Set<Action> now = actions(pad);
+
+        int mask = 0;
+        for (Action action : now) {
+            if (action.button >= 0) mask |= 1 << action.button;
+        }
+        emulator.setButtons(mask);
+        emulator.setFastForward(now.contains(Action.FAST));
+        if (now.contains(Action.SAVE) && !before.contains(Action.SAVE)) emulator.requestSaveState();
+        if (now.contains(Action.LOAD) && !before.contains(Action.LOAD)) emulator.requestLoadState();
+
+        // Con el mando también se sale manteniendo Select + Start un segundo
+        boolean combo = pad.contains(bindings.get(Action.SELECT, type, true))
+                && pad.contains(bindings.get(Action.START, type, true));
+        if (!combo) comboSince = 0;
+        else if (comboSince == 0) comboSince = System.currentTimeMillis();
+        boolean exit = now.contains(Action.EXIT) && !before.contains(Action.EXIT)
+                || combo && System.currentTimeMillis() - comboSince > 1000;
+        before = now;
+        return !exit;
+    }
+
+    /** Fondo liso: el desenfoque normal de Minecraft gasta rendimiento en cada fotograma. */
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        graphics.fill(0, 0, width, height, 0xE0101018);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (emulator == null) return;
+        if (!input()) {
+            onClose();
+            return;
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
-        emulator.setVolume(minecraft.options.getSoundSourceVolume(SoundSource.MASTER));
+        emulator.setVolume(bindings.volume() / 100f * minecraft.options.getSoundSourceVolume(SoundSource.MASTER));
 
         EmulatorThread.Frame frame = emulator.pollFrame();
         if (frame != null) {
             screen.upload(frame.pixels(), frame.width(), frame.height(), frame.aspect());
             if (machine != null) ArcadeClient.show(machine, frame);
+        }
+        if (machine != null) {
+            short[] block;
+            while ((block = emulator.pollAudio()) != null) ArcadeClient.sendAudio(machine, block);
         }
 
         // Ampliar la pantalla manteniendo la proporción de la consola
@@ -66,72 +126,21 @@ public class GbaScreen extends Screen {
         if (error != null) {
             graphics.drawCenteredString(font, "Error: " + error, width / 2, top + h / 2, 0xFF5555);
         }
-        graphics.drawCenteredString(font, help(), width / 2, top + h + 8, 0xAAAAAA);
+        graphics.drawCenteredString(font, "Esc o Select+Start (1 s) = salir. Botones en \"Controles\"",
+                width / 2, top + h + 8, 0xAAAAAA);
         graphics.drawString(font, emulator.message(), 4, 4, 0xFFFF55);
-    }
-
-    private String help() {
-        String keys = switch (type) {
-            case GB, GBC, NES -> "X=A  Z=B";
-            case GBA -> "X=A  Z=B  A=L  S=R";
-            case SNES -> "X=A  Z=B  V=X  C=Y  A=L  S=R";
-            case VIRTUAL_BOY -> "X=A  Z=B  A=L  S=R  IJKL=cruceta derecha";
-        };
-        return keys + "  Intro=Start  Borrar=Select  Tab=rápido  F5/F8=estado  Esc=salir";
-    }
-
-    private static int buttonFor(int key) {
-        return switch (key) {
-            case GLFW.GLFW_KEY_X -> GbaCore.A;
-            case GLFW.GLFW_KEY_Z -> GbaCore.B;
-            case GLFW.GLFW_KEY_C -> GbaCore.Y;
-            case GLFW.GLFW_KEY_V -> GbaCore.X;
-            case GLFW.GLFW_KEY_I -> GbaCore.UP2;
-            case GLFW.GLFW_KEY_K -> GbaCore.DOWN2;
-            case GLFW.GLFW_KEY_J -> GbaCore.LEFT2;
-            case GLFW.GLFW_KEY_L -> GbaCore.RIGHT2;
-            case GLFW.GLFW_KEY_A -> GbaCore.L;
-            case GLFW.GLFW_KEY_S -> GbaCore.R;
-            case GLFW.GLFW_KEY_ENTER -> GbaCore.START;
-            case GLFW.GLFW_KEY_BACKSPACE -> GbaCore.SELECT;
-            case GLFW.GLFW_KEY_UP -> GbaCore.UP;
-            case GLFW.GLFW_KEY_DOWN -> GbaCore.DOWN;
-            case GLFW.GLFW_KEY_LEFT -> GbaCore.LEFT;
-            case GLFW.GLFW_KEY_RIGHT -> GbaCore.RIGHT;
-            default -> -1;
-        };
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        int button = buttonFor(keyCode);
-        if (button >= 0) {
-            buttons |= 1 << button;
-            emulator.setButtons(buttons);
-            return true;
-        }
-        switch (keyCode) {
-            case GLFW.GLFW_KEY_TAB -> emulator.setFastForward(true);
-            case GLFW.GLFW_KEY_F5 -> emulator.requestSaveState();
-            case GLFW.GLFW_KEY_F8 -> emulator.requestLoadState();
-            default -> { return super.keyPressed(keyCode, scanCode, modifiers); }
-        }
-        return true;
+        keys.add(keyCode);
+        return super.keyPressed(keyCode, scanCode, modifiers) || true;
     }
 
     @Override
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
-        int button = buttonFor(keyCode);
-        if (button >= 0) {
-            buttons &= ~(1 << button);
-            emulator.setButtons(buttons);
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_TAB) {
-            emulator.setFastForward(false);
-            return true;
-        }
-        return super.keyReleased(keyCode, scanCode, modifiers);
+        keys.remove(keyCode);
+        return true;
     }
 
     /** Se llama siempre que la pantalla se cierra, sea por Esc o por otra causa. */

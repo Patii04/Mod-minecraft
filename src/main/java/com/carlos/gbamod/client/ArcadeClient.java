@@ -1,10 +1,14 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.Adpcm;
+import com.carlos.gbamod.core.AudioPlayer;
 import com.carlos.gbamod.core.EmulatorThread;
 import com.carlos.gbamod.core.FrameCodec;
 import com.carlos.gbamod.net.Payloads;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -28,16 +32,59 @@ public final class ArcadeClient {
     private static BlockPos using;
     private static FrameCodec.Encoder encoder;
     private static long lastSent;
+    private static int interval = 50;
+    private static final Map<BlockPos, String> NAMES = new HashMap<>();
+    private static BlockPos listening;
+    private static AudioPlayer player;
 
     private ArcadeClient() { }
 
-    public static void open(BlockPos pos) {
+    public static void open(BlockPos pos, int fps) {
+        interval = 1000 / Math.max(1, fps);
         using = pos.immutable();
         encoder = new FrameCodec.Encoder();
         GbaClient.openArcade(using);
     }
 
+    public static void playing(BlockPos pos, String name) {
+        NAMES.put(pos.immutable(), name);
+    }
+
+    public static void listen(BlockPos pos, boolean on) {
+        stopListening();
+        if (on) {
+            listening = pos.immutable();
+            player = new AudioPlayer();
+            player.start();
+        }
+    }
+
+    public static void audio(Payloads.Audio audio) {
+        if (player != null && audio.pos().equals(listening)) player.offer(Adpcm.decode(audio.data()));
+    }
+
+    private static void stopListening() {
+        if (player != null) player.shutdown();
+        player = null;
+        listening = null;
+    }
+
+    static void sendAudio(BlockPos pos, short[] block) {
+        if (pos.equals(using)) {
+            PacketDistributor.sendToServer(new Payloads.Audio(pos, Adpcm.encode(block, block.length)));
+        }
+    }
+
+    /** Texto del cartel del mueble. */
+    static String name(BlockPos pos) {
+        var me = Minecraft.getInstance().player;
+        if (pos.equals(using) && me != null) return me.getGameProfile().getName();
+        return NAMES.getOrDefault(pos, "ARCADE");
+    }
+
     public static void off(BlockPos pos) {
+        NAMES.remove(pos);
+        if (pos.equals(listening)) stopListening();
         Cabinet cabinet = CABINETS.remove(pos);
         if (cabinet != null) cabinet.screen.release();
         if (pos.equals(using)) {
@@ -68,7 +115,7 @@ public final class ArcadeClient {
     static void show(BlockPos pos, EmulatorThread.Frame frame) {
         if (!pos.equals(using)) return;
         long now = System.currentTimeMillis();
-        if (now - lastSent < 48) return; // unos 20 fps
+        if (now - lastSent < interval - 3) return;
         lastSent = now;
 
         Cabinet cabinet = CABINETS.computeIfAbsent(pos, p -> new Cabinet());
@@ -93,7 +140,8 @@ public final class ArcadeClient {
     private static boolean machineScreenOpen() {
         var screen = Minecraft.getInstance().screen;
         return screen instanceof RomListScreen list && list.machine() != null
-                || screen instanceof GbaScreen game && game.machine() != null;
+                || screen instanceof GbaScreen game && game.machine() != null
+                || screen instanceof ControlsScreen controls && controls.machine() != null;
     }
 
     static void onTick(ClientTickEvent.Post event) {
@@ -103,6 +151,14 @@ public final class ArcadeClient {
                 PacketDistributor.sendToServer(new Payloads.Release(using));
             }
             using = null;
+        }
+        // El volumen de la máquina que escucho baja con la distancia
+        Minecraft mc = Minecraft.getInstance();
+        if (player != null && mc.player != null) {
+            double distance = Math.sqrt(mc.player.distanceToSqr(Vec3.atCenterOf(listening)));
+            float near = (float) Math.max(0, 1 - distance / 10);
+            player.setVolume(near * GbaClient.bindings().volume() / 100f
+                    * mc.options.getSoundSourceVolume(SoundSource.MASTER));
         }
         // Pantallas que ya no reciben imagen (me he alejado)
         long now = System.currentTimeMillis();
@@ -115,6 +171,8 @@ public final class ArcadeClient {
 
     static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         using = null;
+        stopListening();
+        NAMES.clear();
         CABINETS.values().forEach(cabinet -> cabinet.screen.release());
         CABINETS.clear();
     }

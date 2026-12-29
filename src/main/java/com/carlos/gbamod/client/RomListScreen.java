@@ -82,6 +82,8 @@ public class RomListScreen extends Screen {
                 b -> Util.getPlatform().openUri(GbaClient.root().toUri())).bounds(x, height - 52, 123, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Actualizar"),
                 b -> rebuildWidgets()).bounds(x + 127, height - 52, 123, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Controles y volumen"),
+                b -> minecraft.setScreen(new ControlsScreen(this, machine))).bounds(x, height - 28, 250, 20).build());
     }
 
     private void downloadCores() {

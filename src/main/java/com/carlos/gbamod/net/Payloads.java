@@ -20,10 +20,11 @@ public final class Payloads {
     }
 
     /** Servidor -> jugador: tienes la máquina, abre la lista de juegos. */
-    public record Open(BlockPos pos) implements CustomPacketPayload {
+    public record Open(BlockPos pos, int fps) implements CustomPacketPayload {
         public static final Type<Open> TYPE = Payloads.type("open");
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC =
-                CustomPacketPayload.codec((p, b) -> b.writeBlockPos(p.pos), b -> new Open(b.readBlockPos()));
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeVarInt(p.fps); },
+                        b -> new Open(b.readBlockPos(), b.readVarInt()));
         @Override public Type<Open> type() { return TYPE; }
     }
 
@@ -68,5 +69,33 @@ public final class Payloads {
         }
 
         @Override public Type<Frame> type() { return TYPE; }
+    }
+
+    /** Sonido comprimido: del jugador al servidor y de este a quien escucha. */
+    public record Audio(BlockPos pos, byte[] data) implements CustomPacketPayload {
+        public static final int MAX = 4000;
+        public static final Type<Audio> TYPE = Payloads.type("audio");
+        public static final StreamCodec<FriendlyByteBuf, Audio> CODEC =
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeByteArray(p.data); },
+                        b -> new Audio(b.readBlockPos(), b.readByteArray(MAX)));
+        @Override public Type<Audio> type() { return TYPE; }
+    }
+
+    /** Servidor -> jugador: empiezas o dejas de escuchar esa máquina. */
+    public record Listen(BlockPos pos, boolean on) implements CustomPacketPayload {
+        public static final Type<Listen> TYPE = Payloads.type("listen");
+        public static final StreamCodec<FriendlyByteBuf, Listen> CODEC =
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeBoolean(p.on); },
+                        b -> new Listen(b.readBlockPos(), b.readBoolean()));
+        @Override public Type<Listen> type() { return TYPE; }
+    }
+
+    /** Servidor -> espectadores: quién está jugando. */
+    public record Playing(BlockPos pos, String name) implements CustomPacketPayload {
+        public static final Type<Playing> TYPE = Payloads.type("playing");
+        public static final StreamCodec<FriendlyByteBuf, Playing> CODEC =
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeUtf(p.name, 40); },
+                        b -> new Playing(b.readBlockPos(), b.readUtf(40)));
+        @Override public Type<Playing> type() { return TYPE; }
     }
 }

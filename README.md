@@ -19,11 +19,14 @@ Objeto "Game Boy Advance" que abre una pantalla donde jugar, usando el núcleo m
   Receta P G P / P R P / P I P (P tablones, G panel de cristal, R redstone, I hierro).
 
 ## Controles
-X = A, Z = B, V = X, C = Y, A = L, S = R, Intro = Start, Borrar = Select, flechas = cruceta,
-IJKL = cruceta derecha (Virtual Boy), Tab = rápido, F5/F8 = guardar/cargar estado, Esc = salir.
+Se cambian en la lista de juegos, botón "Controles y volumen" (teclado y mando, para todas las consolas o una).
+Por defecto: X = A, Z = B, V = X, C = Y, A = L, S = R, Intro = Start, Borrar = Select, Tab = rápido,
+F5/F8 = guardar/cargar, Esc = salir. Mando: botones por posición, gatillo derecho = rápido,
+L3/R3 = guardar/cargar, Select+Start 1 s = salir.
+
+## Multijugador
+Agachado + clic derecho con la mano vacía en una máquina ocupada: escuchar o silenciar.
+Límites en config/gbamod-common.toml.
 
 ## Pendiente
-Sonido para espectadores, segundo jugador, límites configurables (fase 3), DS (fase 4).
-
-## Licencias
-Los emuladores (mGBA, Nestopia, Snes9x, Beetle VB) no van incluidos. Snes9x no permite uso comercial.
+Nintendo DS y segundo jugador.

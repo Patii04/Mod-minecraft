@@ -3,6 +3,7 @@ package com.carlos.gbamod.core;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.SourceDataLine;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Ejecuta el emulador a su ritmo (unos 59,7 fps), aparte del hilo de Minecraft. */
@@ -58,6 +59,18 @@ public final class EmulatorThread extends Thread {
         message = "Hueco " + value + " de 3 elegido";
     }
 
+    private volatile int touchX, touchY;
+    private volatile boolean touching, resume;
+
+    public void setTouch(int x, int y, boolean down) {
+        touchX = x;
+        touchY = y;
+        touching = down;
+    }
+
+    /** Al arrancar, seguir justo donde se salió. Llamar antes de start(). */
+    public void resumeAuto() { resume = true; }
+
     public void requestSaveState() { saveRequested = true; }
     public void requestLoadState() { loadRequested = true; }
     public String message() { return message; }
@@ -93,6 +106,13 @@ public final class EmulatorThread extends Thread {
             byte[] silence = new byte[line == null ? 0 : line.getBufferSize() / 2 & ~3];
             if (line != null) line.write(silence, 0, silence.length);
             long frames = 0;
+            Path auto = GbaCore.stateFile(saves, rom, 0);
+            if (resume) {
+                gba.runFrame(0); // algunos emuladores no cargan antes del primer fotograma
+                if (gba.loadState(0)) message = "Sigues donde lo dejaste";
+            }
+            // Se vuelve a crear al salir bien; así nunca se carga uno atrasado
+            Files.deleteIfExists(auto);
 
             while (running) {
                 if (saveRequested) {
@@ -106,6 +126,7 @@ public final class EmulatorThread extends Thread {
 
                 boolean fast = fastForward;
                 int repeat = fast ? 4 : 1;
+                gba.setTouch(touchX, touchY, touching);
                 for (int i = 0; i < repeat; i++) gba.runFrame(buttons);
                 if (gba.width() > 0) {
                     Frame frame = new Frame(gba.width(), gba.height(), gba.aspect(), gba.frame().clone());
@@ -145,6 +166,7 @@ public final class EmulatorThread extends Thread {
                     next = System.nanoTime(); // vamos muy tarde: no intentar recuperar
                 }
             }
+            gba.saveState(0); // para el botón "Continuar"
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception | UnsatisfiedLinkError e) {

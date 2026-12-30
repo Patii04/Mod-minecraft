@@ -37,7 +37,11 @@ public final class Bindings {
     }
 
     public int get(Action action, ConsoleType profile, boolean pad) {
-        int general = number(key(action, null, pad), pad ? action.padDefault : action.keyboardDefault);
+        int fallback = pad ? action.padDefault : action.keyboardDefault;
+        // En DS el gatillo derecho toca la pantalla en vez de acelerar
+        if (pad && profile == ConsoleType.DS && action == Action.TOUCH) fallback = 111;
+        if (pad && profile == ConsoleType.DS && action == Action.FAST) fallback = -1;
+        int general = number(key(action, null, pad), fallback);
         return profile == null ? general : number(key(action, profile, pad), general);
     }
 
@@ -79,6 +83,28 @@ public final class Bindings {
     public void setStyle(PadArt.Style style) {
         values.setProperty("diseno", style.name());
         save();
+    }
+
+    /** Opciones sueltas (cómo se ve la imagen, pantallas de DS...). */
+    public String option(String name, String fallback) {
+        return values.getProperty(name, fallback);
+    }
+
+    public void setOption(String name, String value) {
+        values.setProperty(name, value);
+        save();
+    }
+
+    public DsView.Layout dsLayout() {
+        return "SIDE".equals(option("ds.pantallas", "")) ? DsView.Layout.SIDE : DsView.Layout.STACKED;
+    }
+
+    public DsView.Share dsShare() {
+        try {
+            return DsView.Share.valueOf(option("ds.ven", "TOP"));
+        } catch (IllegalArgumentException e) {
+            return DsView.Share.TOP;
+        }
     }
 
     /** Volumen del emulador, de 0 a 100. */

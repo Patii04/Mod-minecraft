@@ -3,13 +3,16 @@ package com.carlos.gbamod.client;
 import com.carlos.gbamod.core.Action;
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
+import com.carlos.gbamod.core.DsView;
 import com.carlos.gbamod.core.EmulatorThread;
 import com.carlos.gbamod.core.GameList;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
+import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -19,7 +22,9 @@ import java.util.Set;
 public class GbaScreen extends Screen {
     private final Path rom;
     private final ConsoleType type;
+    private final boolean ds;
     private final BlockPos machine;
+    private final boolean resume;
     private final ScreenTexture screen = new ScreenTexture();
     private final Bindings bindings = GbaClient.bindings();
     private final Set<Integer> keys = new HashSet<>();
@@ -28,25 +33,98 @@ public class GbaScreen extends Screen {
     private long comboSince;
     private int slot = 1;
 
-    public GbaScreen(Path rom, BlockPos machine) {
+    private final Button[] slotButtons = new Button[3];
+    private long slotsRead;
+    /** Lo último que dio el emulador, para poder recolocarlo sin esperar. */
+    private EmulatorThread.Frame latest;
+    private boolean rearrange;
+    /** Rectángulo de la imagen en pantalla. */
+    private float left, top, scale = 1;
+    // Puntero táctil (DS), en píxeles de la pantalla de abajo
+    private float cursorX = DsView.WIDTH / 2f, cursorY = DsView.HEIGHT / 2f;
+    private boolean mouseTouch, padTouch;
+    private long lastInput, movingSince, cursorShownUntil;
+
+    public GbaScreen(Path rom, BlockPos machine, boolean resume) {
         super(Component.literal(machine == null ? "Game Boy Advance" : "Máquina arcade"));
         this.machine = machine;
         this.rom = rom;
+        this.resume = resume;
         this.type = ConsoleType.of(rom);
+        this.ds = type == ConsoleType.DS;
     }
 
     BlockPos machine() { return machine; }
 
+    private Button add(String label, int x, int y, int w, Runnable action) {
+        return addRenderableWidget(Button.builder(Component.literal(label), b -> {
+            action.run();
+            setFocused(null); // que Intro o Espacio no vuelvan a pulsarlo
+        }).bounds(x, y, w, 18).build());
+    }
+
     @Override
     protected void init() {
         keys.clear();
-        if (emulator != null) return; // init() se repite al cambiar el tamaño de la ventana
-        emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
-        if (machine != null) emulator.enableTap();
-        before = actions(Gamepad.pressed()); // lo que ya venía pulsado no cuenta
-        slot = GameList.slot(GbaClient.saves(), rom.getFileName().toString());
+        if (emulator == null) { // init() se repite al cambiar el tamaño de la ventana
+            emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
+            if (machine != null) emulator.enableTap();
+            if (resume) emulator.resumeAuto();
+            before = actions(Gamepad.pressed()); // lo que ya venía pulsado no cuenta
+            slot = GameList.slot(GbaClient.saves(), rom.getFileName().toString());
+            emulator.setSlot(slot);
+            emulator.start();
+            if (machine != null) {
+                ArcadeClient.title(machine, rom.getFileName().toString().replaceFirst("\\.[^.]+$", ""));
+            }
+        }
+
+        int x = width / 2 - 154;
+        for (int i = 0; i < 3; i++) {
+            int chosen = i + 1;
+            slotButtons[i] = add("", x + i * 80, height - 42, 78, () -> choose(chosen));
+        }
+        slotsRead = 0;
+        add("Guar.", x + 240, height - 42, 33, () -> emulator.requestSaveState());
+        add("Carg.", x + 275, height - 42, 33, () -> emulator.requestLoadState());
+
+        add(imageLabel(), x, height - 22, ds ? 100 : 308, () -> {
+            bindings.setOption("imagen", sharp() ? "ajustada" : "nitida");
+            rebuildWidgets();
+        });
+        if (ds) {
+            add("Pantallas: " + bindings.dsLayout().label, x + 102, height - 22, 98, this::nextLayout);
+            add("Ven: " + bindings.dsShare().label, x + 202, height - 22, 106, this::nextShare);
+        }
+    }
+
+    private boolean sharp() {
+        return "nitida".equals(bindings.option("imagen", "ajustada"));
+    }
+
+    private String imageLabel() {
+        return "Imagen: " + (sharp() ? "Nítida" : "Ajustada");
+    }
+
+    private void choose(int value) {
+        slot = value;
         emulator.setSlot(slot);
-        emulator.start();
+        GameList.setSlot(GbaClient.saves(), rom.getFileName().toString(), slot);
+        slotsRead = 0;
+    }
+
+    private void nextLayout() {
+        DsView.Layout[] all = DsView.Layout.values();
+        bindings.setOption("ds.pantallas", all[(bindings.dsLayout().ordinal() + 1) % all.length].name());
+        rearrange = true;
+        rebuildWidgets();
+    }
+
+    private void nextShare() {
+        DsView.Share[] all = DsView.Share.values();
+        bindings.setOption("ds.ven", all[(bindings.dsShare().ordinal() + 1) % all.length].name());
+        rearrange = true;
+        rebuildWidgets();
     }
 
     /** Qué acciones están activas ahora mismo, juntando teclado y mando. */
@@ -64,34 +142,129 @@ public class GbaScreen extends Screen {
         return active;
     }
 
+    private static boolean pressedNow(Action action, Set<Action> now, Set<Action> before) {
+        return now.contains(action) && !before.contains(action);
+    }
+
     /** Devuelve false si se ha pedido salir. */
     private boolean input() {
         Set<Integer> pad = minecraft.isWindowActive() ? Gamepad.pressed() : new HashSet<>();
         Set<Action> now = actions(pad);
+        boolean select = pad.contains(bindings.get(Action.SELECT, type, true));
 
+        // En DS, Select + L cambia las pantallas y Select + R lo que ven los demás
+        if (ds && select) {
+            if (pressedNow(Action.L, now, before)) nextLayout();
+            if (pressedNow(Action.R, now, before)) nextShare();
+        }
         int mask = 0;
         for (Action action : now) {
+            if (ds && select && (action == Action.L || action == Action.R)) continue;
             if (action.button >= 0) mask |= 1 << action.button;
         }
         emulator.setButtons(mask);
         emulator.setFastForward(now.contains(Action.FAST));
-        if (now.contains(Action.SLOT) && !before.contains(Action.SLOT)) {
-            slot = slot % 3 + 1;
-            emulator.setSlot(slot);
-            GameList.setSlot(GbaClient.saves(), rom.getFileName().toString(), slot);
+        if (pressedNow(Action.SLOT, now, before)) choose(slot % 3 + 1);
+        if (pressedNow(Action.SAVE, now, before)) emulator.requestSaveState();
+        if (pressedNow(Action.LOAD, now, before)) emulator.requestLoadState();
+        if (ds) {
+            if (pressedNow(Action.LAYOUT, now, before)) nextLayout();
+            if (pressedNow(Action.SHARE, now, before)) nextShare();
+            movePointer(now);
         }
-        if (now.contains(Action.SAVE) && !before.contains(Action.SAVE)) emulator.requestSaveState();
-        if (now.contains(Action.LOAD) && !before.contains(Action.LOAD)) emulator.requestLoadState();
 
         // Con el mando también se sale manteniendo Select + Start un segundo
-        boolean combo = pad.contains(bindings.get(Action.SELECT, type, true))
-                && pad.contains(bindings.get(Action.START, type, true));
+        boolean combo = select && pad.contains(bindings.get(Action.START, type, true));
         if (!combo) comboSince = 0;
         else if (comboSince == 0) comboSince = System.currentTimeMillis();
-        boolean exit = now.contains(Action.EXIT) && !before.contains(Action.EXIT)
+        boolean exit = pressedNow(Action.EXIT, now, before)
                 || combo && System.currentTimeMillis() - comboSince > 1000;
         before = now;
         return !exit;
+    }
+
+    /** El stick derecho (o I J K L) mueve el puntero; cuanto más se mantiene, más corre. */
+    private void movePointer(Set<Action> now) {
+        long time = System.currentTimeMillis();
+        float seconds = Math.min(50, time - lastInput) / 1000f;
+        lastInput = time;
+        int dx = (now.contains(Action.RIGHT2) ? 1 : 0) - (now.contains(Action.LEFT2) ? 1 : 0);
+        int dy = (now.contains(Action.DOWN2) ? 1 : 0) - (now.contains(Action.UP2) ? 1 : 0);
+        if (dx == 0 && dy == 0) {
+            movingSince = 0;
+        } else {
+            if (movingSince == 0) movingSince = time;
+            float speed = Math.min(220, 60 + (time - movingSince) * 0.4f);
+            cursorX = Math.max(0, Math.min(DsView.WIDTH - 1, cursorX + dx * speed * seconds));
+            cursorY = Math.max(0, Math.min(DsView.HEIGHT - 1, cursorY + dy * speed * seconds));
+        }
+        padTouch = now.contains(Action.TOUCH);
+        if (dx != 0 || dy != 0 || padTouch) cursorShownUntil = time + 3000;
+        sendTouch();
+    }
+
+    private void sendTouch() {
+        emulator.setTouch(DsView.pointerX(cursorX), DsView.pointerY(cursorY), mouseTouch || padTouch);
+    }
+
+    /** Dónde empieza la pantalla de abajo dentro de la imagen, según la colocación. */
+    private float touchLeft() {
+        return left + (bindings.dsLayout() == DsView.Layout.SIDE ? DsView.WIDTH * scale : 0);
+    }
+
+    private float touchTop() {
+        return top + (bindings.dsLayout() == DsView.Layout.SIDE ? 0 : DsView.HEIGHT * scale);
+    }
+
+    private boolean mouseOnTouchScreen(double x, double y, boolean start) {
+        float px = (float) (x - touchLeft()) / scale, py = (float) (y - touchTop()) / scale;
+        if (start && (px < 0 || py < 0 || px >= DsView.WIDTH || py >= DsView.HEIGHT)) return false;
+        cursorX = Math.max(0, Math.min(DsView.WIDTH - 1, px));
+        cursorY = Math.max(0, Math.min(DsView.HEIGHT - 1, py));
+        sendTouch();
+        return true;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        if (!ds || button != 0 || emulator == null) return false;
+        mouseTouch = true;
+        if (!mouseOnTouchScreen(mouseX, mouseY, true)) mouseTouch = false;
+        else sendTouch();
+        return mouseTouch;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (mouseTouch && button == 0) return mouseOnTouchScreen(mouseX, mouseY, false);
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (mouseTouch && button == 0) {
+            mouseTouch = false;
+            sendTouch();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    /** Coloca el fotograma para mí y, en la máquina, lo que ven los demás. */
+    private void present(EmulatorThread.Frame frame) {
+        if (!ds || frame.width() != DsView.WIDTH || frame.height() != DsView.HEIGHT * 2) {
+            screen.upload(frame.pixels(), frame.width(), frame.height(), frame.aspect());
+            if (machine != null) ArcadeClient.show(machine, frame);
+            return;
+        }
+        DsView.Picture mine = DsView.show(frame.pixels(), DsView.Share.BOTH, bindings.dsLayout());
+        screen.upload(mine.pixels(), mine.width(), mine.height(), (float) mine.width() / mine.height());
+        if (machine != null) {
+            DsView.Picture theirs = DsView.show(frame.pixels(), bindings.dsShare(), bindings.dsLayout());
+            ArcadeClient.show(machine, new EmulatorThread.Frame(theirs.width(), theirs.height(),
+                    (float) theirs.width() / theirs.height(), theirs.pixels()));
+        }
     }
 
     /** Fondo liso: el desenfoque normal de Minecraft gasta rendimiento en cada fotograma. */
@@ -107,45 +280,79 @@ public class GbaScreen extends Screen {
             onClose();
             return;
         }
+        long time = System.currentTimeMillis();
+        if (time - slotsRead > 500) {
+            slotsRead = time;
+            for (int i = 0; i < 3; i++) {
+                String text = (i + 1) + ": " + GameList.slotTime(GbaClient.saves(), rom, i + 1);
+                slotButtons[i].setMessage(Component.literal(text));
+            }
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
         emulator.setVolume(bindings.volume() / 100f * minecraft.options.getSoundSourceVolume(SoundSource.MASTER));
 
+        // Marco amarillo en el hueco elegido
+        Button chosen = slotButtons[slot - 1];
+        graphics.renderOutline(chosen.getX() - 1, chosen.getY() - 1, chosen.getWidth() + 2, chosen.getHeight() + 2,
+                0xFFFFE14D);
+
         EmulatorThread.Frame frame = emulator.pollFrame();
-        if (frame != null) {
-            screen.upload(frame.pixels(), frame.width(), frame.height(), frame.aspect());
-            if (machine != null) ArcadeClient.show(machine, frame);
+        if (frame != null) latest = frame;
+        if (latest != null && (frame != null || rearrange)) {
+            rearrange = false;
+            present(latest);
         }
         if (machine != null) {
             short[] block;
             while ((block = emulator.pollAudio()) != null) ArcadeClient.sendAudio(machine, block);
         }
 
-        // Ampliar la pantalla manteniendo la proporción de la consola
-        int h = (int) Math.min(height - 40f, (width - 20f) / screen.aspect);
-        int w = (int) (h * screen.aspect);
-        int left = (width - w) / 2;
-        int top = (height - h) / 2 - 8;
-        graphics.fill(left - 4, top - 4, left + w + 4, top + h + 4, 0xFF303040);
-        if (screen.id() != null) {
-            graphics.blit(screen.id(), left, top, w, h, 0, 0,
-                    screen.width(), screen.height(), screen.width(), screen.height());
-        }
+        if (screen.id() != null) draw(graphics);
 
         String error = emulator.error();
         if (error != null) {
-            graphics.drawCenteredString(font, "Error: " + error, width / 2, top + h / 2, 0xFF5555);
+            graphics.drawCenteredString(font, "Error: " + error, width / 2, height / 2 - 30, 0xFF5555);
         }
-        graphics.drawCenteredString(font, "Esc o Select+Start (1 s) = volver a la lista",
-                width / 2, top + h + 8, 0xAAAAAA);
         graphics.drawString(font, emulator.message(), 4, 4, 0xFFFF55);
-        String chosen = "Hueco " + slot + "/3";
-        graphics.drawString(font, chosen, width - font.width(chosen) - 4, 4, 0xFFFFFF);
+        String help = "Esc = lista";
+        graphics.drawString(font, help, width - font.width(help) - 4, 4, 0xAAAAAA);
+    }
+
+    private void draw(GuiGraphics graphics) {
+        int w = screen.width(), h = screen.height();
+        float availableW = width - 16, availableH = height - 62;
+        float pictureW = ds ? w : h * screen.aspect, pictureH = h;
+        scale = Math.min(availableW / pictureW, availableH / pictureH);
+        if (sharp()) { // un número entero de píxeles del monitor por cada píxel del juego
+            float gui = (float) minecraft.getWindow().getGuiScale();
+            float whole = (float) Math.floor(scale * gui);
+            if (whole >= 1) scale = whole / gui;
+        }
+        float shownW = pictureW * scale, shownH = pictureH * scale;
+        left = (width - shownW) / 2;
+        top = 15 + (availableH - shownH) / 2;
+        graphics.fill((int) left - 2, (int) top - 2, (int) (left + shownW) + 2, (int) (top + shownH) + 2, 0xFF303040);
+        graphics.pose().pushPose();
+        graphics.pose().translate(left, top, 0);
+        graphics.pose().scale(shownW / w, shownH / h, 1);
+        graphics.blit(screen.id(), 0, 0, w, h, 0, 0, w, h, w, h);
+        graphics.pose().popPose();
+
+        if (ds && System.currentTimeMillis() < cursorShownUntil) {
+            int x = (int) (touchLeft() + cursorX * scale), y = (int) (touchTop() + cursorY * scale);
+            int color = mouseTouch || padTouch ? 0xFFFFE14D : 0xFFFFFFFF;
+            graphics.fill(x - 5, y - 1, x + 6, y + 2, 0xFF000000);
+            graphics.fill(x - 1, y - 5, x + 2, y + 6, 0xFF000000);
+            graphics.fill(x - 4, y, x + 5, y + 1, color);
+            graphics.fill(x, y - 4, x + 1, y + 5, color);
+        }
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         keys.add(keyCode);
-        return super.keyPressed(keyCode, scanCode, modifiers) || true;
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) onClose();
+        return true;
     }
 
     @Override
@@ -166,6 +373,7 @@ public class GbaScreen extends Screen {
             emulator.shutdown();
             emulator = null;
             screen.release();
+            if (machine != null) ArcadeClient.title(machine, "");
         }
     }
 

@@ -9,7 +9,7 @@ public final class Network {
     private Network() { }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("2");
+        PayloadRegistrar registrar = event.registrar("3");
         // Las lambdas evitan que un servidor dedicado cargue clases del cliente
         registrar.playToClient(Payloads.Open.TYPE, Payloads.Open.CODEC,
                 (payload, context) -> ArcadeClient.open(payload.pos(), payload.fps()));
@@ -20,7 +20,9 @@ public final class Network {
         registrar.playToClient(Payloads.Listen.TYPE, Payloads.Listen.CODEC,
                 (payload, context) -> ArcadeClient.listen(payload.pos(), payload.on()));
         registrar.playToClient(Payloads.Playing.TYPE, Payloads.Playing.CODEC,
-                (payload, context) -> ArcadeClient.playing(payload.pos(), payload.name()));
+                (payload, context) -> ArcadeClient.playing(payload.pos(), payload.name(), payload.title()));
+        registrar.playToServer(Payloads.Title.TYPE, Payloads.Title.CODEC,
+                (payload, context) -> ArcadeSessions.title((ServerPlayer) context.player(), payload));
         registrar.playBidirectional(Payloads.Audio.TYPE, Payloads.Audio.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 ArcadeSessions.relayAudio(player, payload);

@@ -14,11 +14,11 @@ public final class PadLayout {
     public record Label(int code, Anchor anchor, int x, int y, int[] path) { }
 
     /** Código especial de la etiqueta fija "Stick: mover". */
-    public static final int STICK_MOVE = -2;
+    public static final int STICK_MOVE = -2, STICK_POINT = -3;
 
     private PadLayout() { }
 
-    public static List<Label> labels(PadArt.Style style) {
+    public static List<Label> labels(PadArt.Style style, ConsoleType profile) {
         boolean sony = style == PadArt.Style.DUALSENSE;
         List<Label> list = new ArrayList<>();
         list.add(new Label(109, Anchor.LEFT, 12, 30, new int[]{112, 40}));
@@ -47,6 +47,9 @@ public final class PadLayout {
             list.add(new Label(10, Anchor.RIGHT, 328, 154, new int[]{240, 158, 218, 126}));
         } else {
             list.add(new Label(10, Anchor.RIGHT, 328, 154, new int[]{232, 158, 208, 126}));
+        }
+        if (profile == ConsoleType.DS) { // el stick derecho mueve el puntero táctil
+            list.add(new Label(STICK_POINT, Anchor.RIGHT, 328, 169, new int[]{sony ? 222 : 208, 124}));
         }
         return list;
     }
@@ -83,6 +86,7 @@ public final class PadLayout {
     /** Lo que pone la etiqueta de un botón con los controles actuales. */
     public static String text(PadArt.Style style, int code, Bindings bindings, ConsoleType profile) {
         if (code == STICK_MOVE) return "Stick: mover";
+        if (code == STICK_POINT) return "Stick D: puntero";
         if (code == 11) {
             boolean normal = bindings.get(Action.UP, profile, true) == 11 && bindings.get(Action.RIGHT, profile, true) == 12
                     && bindings.get(Action.DOWN, profile, true) == 13 && bindings.get(Action.LEFT, profile, true) == 14;

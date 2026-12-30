@@ -90,12 +90,21 @@ public final class Payloads {
         @Override public Type<Listen> type() { return TYPE; }
     }
 
-    /** Servidor -> espectadores: quién está jugando. */
-    public record Playing(BlockPos pos, String name) implements CustomPacketPayload {
+    /** Jugador -> servidor: el juego que tengo puesto. */
+    public record Title(BlockPos pos, String title) implements CustomPacketPayload {
+        public static final Type<Title> TYPE = Payloads.type("title");
+        public static final StreamCodec<FriendlyByteBuf, Title> CODEC =
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeUtf(p.title, 40); },
+                        b -> new Title(b.readBlockPos(), b.readUtf(40)));
+        @Override public Type<Title> type() { return TYPE; }
+    }
+
+    /** Servidor -> espectadores: quién está jugando y a qué. */
+    public record Playing(BlockPos pos, String name, String title) implements CustomPacketPayload {
         public static final Type<Playing> TYPE = Payloads.type("playing");
         public static final StreamCodec<FriendlyByteBuf, Playing> CODEC =
-                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeUtf(p.name, 40); },
-                        b -> new Playing(b.readBlockPos(), b.readUtf(40)));
+                CustomPacketPayload.codec((p, b) -> { b.writeBlockPos(p.pos); b.writeUtf(p.name, 40); b.writeUtf(p.title, 40); },
+                        b -> new Playing(b.readBlockPos(), b.readUtf(40), b.readUtf(40)));
         @Override public Type<Playing> type() { return TYPE; }
     }
 }

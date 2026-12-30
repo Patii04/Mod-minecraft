@@ -15,7 +15,7 @@ Objeto "Game Boy Advance" que abre una pantalla donde jugar, usando el núcleo m
 
 ## Qué hay
 - Consola portátil (GBA): receta I I I / I G I / I R I.
-- Máquina arcade: GB, GBC, GBA (.gb .gbc .gba), NES (.nes), SNES (.sfc .smc) y Virtual Boy (.vb .vboy).
+- Máquina arcade: GB, GBC, GBA (.gb .gbc .gba), NES (.nes), SNES (.sfc .smc) y Virtual Boy (.vb .vboy) y Nintendo DS (.nds).
   Receta P G P / P R P / P I P (P tablones, G panel de cristal, R redstone, I hierro).
 
 ## Controles
@@ -27,12 +27,18 @@ L3/R3 = guardar/cargar, gatillo izquierdo = cambiar de hueco, Select+Start 1 s =
 El botón "Mando" abre un dibujo del mando: pincha un botón para cambiarlo. Para volver con el mando, mantén B (Círculo en DualSense).
 Los menús se manejan con cruceta o stick; en la lista, LB/RB pasan de página.
 
+## Nintendo DS
+No hace falta BIOS. Pulsa "Bajar emuladores" otra vez para descargar el de DS.
+Táctil: clic del ratón en la pantalla de abajo; con mando, stick derecho mueve el puntero y gatillo derecho toca
+(teclado: I J K L y Espacio). F7 o Select+L: pantallas encima/al lado. F9 o Select+R: qué ven los demás.
+
 ## Guardado
-3 huecos de estado por juego. El hueco 1 es el estado que ya tenías guardado.
+3 huecos de estado por juego, con su fecha; se eligen con clic, F6 o gatillo izquierdo. El hueco 1 es el estado que ya tenías.
+Al salir se guarda además un estado aparte para el botón "Continuar".
 
 ## Multijugador
 Agachado + clic derecho con la mano vacía en una máquina ocupada: escuchar o silenciar.
 Límites en config/gbamod-common.toml.
 
 ## Pendiente
-Nintendo DS y segundo jugador.
+Segundo jugador.

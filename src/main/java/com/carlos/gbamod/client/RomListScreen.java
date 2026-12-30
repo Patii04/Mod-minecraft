@@ -87,11 +87,20 @@ public class RomListScreen extends PadMenuScreen {
         });
         addRenderableWidget(box);
 
-        int perPage = Math.max(1, (height - 146) / 22);
+        // "Continuar": el último juego, justo donde se dejó
+        Path last = recent.isEmpty() ? null : roms.stream()
+                .filter(rom -> rom.getFileName().toString().equals(recent.get(0))).findFirst().orElse(null);
+        int listTop = 66;
+        if (last != null) {
+            add("▶ Continuar: " + last.getFileName(), x, 66, 250, () -> play(last, true))
+                    .active = Files.exists(GbaClient.coreFile(ConsoleType.of(last)));
+            listTop = 90;
+        }
+        int perPage = Math.max(1, (height - listTop - 80) / 22);
         rows.clear();
         for (int i = 0; i < perPage; i++) {
             int row = i;
-            rows.add(add("", x, 66 + i * 22, 250, () -> open(page * rows.size() + row)));
+            rows.add(add("", x, listTop + i * 22, 250, () -> open(page * rows.size() + row)));
         }
         previous = add("< Anterior", x, height - 74, 80, () -> turn(-1));
         next = add("Siguiente >", x + 170, height - 74, 80, () -> turn(1));
@@ -131,10 +140,12 @@ public class RomListScreen extends PadMenuScreen {
     }
 
     private void open(int index) {
-        if (index >= shown.size()) return;
-        Path rom = shown.get(index);
+        if (index < shown.size()) play(shown.get(index), false);
+    }
+
+    private void play(Path rom, boolean resume) {
         GameList.played(recentFile(), rom.getFileName().toString());
-        minecraft.setScreen(new GbaScreen(rom, machine));
+        minecraft.setScreen(new GbaScreen(rom, machine, resume));
     }
 
     /** LB/RB (L1/R1) pasan de página. */

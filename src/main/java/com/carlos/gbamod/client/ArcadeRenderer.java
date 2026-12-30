@@ -34,7 +34,14 @@ public class ArcadeRenderer implements BlockEntityRenderer<ArcadeBlockEntity> {
         pose.translate(0.5, 0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180 - entity.getBlockState().getValue(ArcadeBlock.FACING).toYRot()));
         pose.translate(-0.5, 0, -0.5);
-        marquee(ArcadeClient.name(entity.getBlockPos()), pose, buffers);
+        // El cartel alterna cada 3 s entre quién juega y a qué
+        String title = ArcadeClient.title(entity.getBlockPos());
+        boolean showTitle = !title.isEmpty() && System.currentTimeMillis() / 3000 % 2 == 1;
+        marquee(showTitle ? title : ArcadeClient.name(entity.getBlockPos()), pose, buffers);
+        if (!entity.getBlockState().getValue(ArcadeBlock.LIT) && System.currentTimeMillis() / 800 % 3 != 0) {
+            idle("PULSA PARA", CENTER_Y + 1.2f / 16, pose, buffers);
+            idle("JUGAR", CENTER_Y - 1.2f / 16, pose, buffers);
+        }
 
         ArcadeClient.Cabinet cabinet = ArcadeClient.cabinet(entity.getBlockPos());
         if (cabinet != null && cabinet.screen.id() != null) {
@@ -62,6 +69,18 @@ public class ArcadeRenderer implements BlockEntityRenderer<ArcadeBlockEntity> {
         pose.mulPose(Axis.YP.rotationDegrees(180));
         pose.scale(scale, -scale, scale);
         font.drawInBatch(text, -width / 2f, -3.5f, 0xFF201030, false, pose.last().pose(), buffers,
+                Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
+        pose.popPose();
+    }
+
+    /** Texto parpadeante en la pantalla apagada. */
+    private void idle(String text, float y, PoseStack pose, MultiBufferSource buffers) {
+        float scale = 1.5f / 16 / 8;
+        pose.pushPose();
+        pose.translate(0.5, y, Z);
+        pose.mulPose(Axis.YP.rotationDegrees(180));
+        pose.scale(scale, -scale, scale);
+        font.drawInBatch(text, -font.width(text) / 2f, -3.5f, 0xFF66FF99, false, pose.last().pose(), buffers,
                 Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
         pose.popPose();
     }

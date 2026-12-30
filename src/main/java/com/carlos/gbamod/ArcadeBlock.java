@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
@@ -29,10 +30,12 @@ import net.minecraft.world.phys.BlockHitResult;
 public class ArcadeBlock extends HorizontalDirectionalBlock implements EntityBlock {
     public static final MapCodec<ArcadeBlock> CODEC = simpleCodec(ArcadeBlock::new);
     public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
+    /** Alguien está jugando. */
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
 
     public ArcadeBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(HALF, DoubleBlockHalf.LOWER));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(HALF, DoubleBlockHalf.LOWER).setValue(LIT, false));
     }
 
     @Override
@@ -42,7 +45,7 @@ public class ArcadeBlock extends HorizontalDirectionalBlock implements EntityBlo
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, HALF);
+        builder.add(FACING, HALF, LIT);
     }
 
     @Override
@@ -92,6 +95,16 @@ public class ArcadeBlock extends HorizontalDirectionalBlock implements EntityBlo
             ArcadeSessions.blockRemoved(server, pos);
         }
         super.onRemove(state, level, pos, newState, moved);
+    }
+
+    /** Enciende o apaga las dos mitades del mueble. */
+    public static void setLit(Level level, BlockPos lower, boolean on) {
+        for (BlockPos pos : new BlockPos[]{lower, lower.above()}) {
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof ArcadeBlock && state.getValue(LIT) != on) {
+                level.setBlock(pos, state.setValue(LIT, on), Block.UPDATE_ALL);
+            }
+        }
     }
 
     @Override

@@ -58,7 +58,7 @@ class PadScreen extends PadMenuScreen {
             }).active = each != style;
             tab += 68;
         }
-        for (PadLayout.Label label : PadLayout.labels(style)) {
+        for (PadLayout.Label label : PadLayout.labels(style, profile)) {
             String text = PadLayout.text(style, label.code(), bindings, profile);
             int w = font.width(text) + 8;
             int x = switch (label.anchor()) {
@@ -67,7 +67,7 @@ class PadScreen extends PadMenuScreen {
                 case CENTER -> label.x() - w / 2;
             };
             Button button = add(text, x, label.y(), w, 14, () -> pick(label.code()));
-            button.active = label.code() != PadLayout.STICK_MOVE && label.code() != 11;
+            button.active = label.code() >= 0 && label.code() != 11;
         }
         add("Consola: " + (profile == null ? "Todas" : profile.label), 8, 188, 150, 18, () -> {
             int next = profile == null ? 0 : profile.ordinal() + 1;
@@ -84,13 +84,13 @@ class PadScreen extends PadMenuScreen {
     private void initPicker() {
         int i = 0;
         for (Action action : Action.values()) {
-            add(action.label, 12 + (i % 3) * 106, 27 + (i / 3) * 19, 104, 18, () -> {
+            add(action.label, 10 + (i % 4) * 81, 27 + (i / 4) * 19, 79, 18, () -> {
                 bindings.assign(action, profile, true, picking);
                 closePicker();
             });
             i++;
         }
-        add("Nada", 12 + (i % 3) * 106, 27 + (i / 3) * 19, 104, 18, () -> {
+        add("Nada", 10 + (i % 4) * 81, 27 + (i / 4) * 19, 79, 18, () -> {
             bindings.clear(profile, true, picking);
             closePicker();
         });
@@ -164,7 +164,7 @@ class PadScreen extends PadMenuScreen {
         updateArt();
         graphics.blit(art.id(), left + PadLayout.ART_X, top + PadLayout.ART_Y, PadArt.WIDTH, PadArt.HEIGHT,
                 0, 0, PadArt.WIDTH, PadArt.HEIGHT, PadArt.WIDTH, PadArt.HEIGHT);
-        for (PadLayout.Label label : PadLayout.labels(drawnStyle)) {
+        for (PadLayout.Label label : PadLayout.labels(drawnStyle, profile)) {
             int w = font.width(PadLayout.text(drawnStyle, label.code(), bindings, profile)) + 8;
             int x = switch (label.anchor()) {
                 case LEFT -> left + label.x() + w;

@@ -34,6 +34,7 @@ public final class ArcadeClient {
     private static long lastSent;
     private static int interval = 50;
     private static final Map<BlockPos, String> NAMES = new HashMap<>();
+    private static final Map<BlockPos, String> TITLES = new HashMap<>();
     private static BlockPos listening;
     private static AudioPlayer player;
 
@@ -46,8 +47,9 @@ public final class ArcadeClient {
         GbaClient.openArcade(using);
     }
 
-    public static void playing(BlockPos pos, String name) {
+    public static void playing(BlockPos pos, String name, String title) {
         NAMES.put(pos.immutable(), name);
+        TITLES.put(pos.immutable(), title);
     }
 
     public static void listen(BlockPos pos, boolean on) {
@@ -75,6 +77,20 @@ public final class ArcadeClient {
         }
     }
 
+    /** Mi máquina ha cambiado de juego ("" = en la lista). */
+    static void title(BlockPos pos, String title) {
+        if (!pos.equals(using)) return;
+        String cut = title.length() > 40 ? title.substring(0, 40) : title;
+        TITLES.put(pos, cut);
+        if (Minecraft.getInstance().getConnection() != null) {
+            PacketDistributor.sendToServer(new Payloads.Title(pos, cut));
+        }
+    }
+
+    static String title(BlockPos pos) {
+        return TITLES.getOrDefault(pos, "");
+    }
+
     /** Texto del cartel del mueble. */
     static String name(BlockPos pos) {
         var me = Minecraft.getInstance().player;
@@ -84,6 +100,7 @@ public final class ArcadeClient {
 
     public static void off(BlockPos pos) {
         NAMES.remove(pos);
+        TITLES.remove(pos);
         if (pos.equals(listening)) stopListening();
         Cabinet cabinet = CABINETS.remove(pos);
         if (cabinet != null) cabinet.screen.release();
@@ -172,6 +189,7 @@ public final class ArcadeClient {
         using = null;
         stopListening();
         NAMES.clear();
+        TITLES.clear();
         CABINETS.values().forEach(cabinet -> cabinet.screen.release());
         CABINETS.clear();
     }

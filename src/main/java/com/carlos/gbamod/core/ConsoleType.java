@@ -11,7 +11,8 @@ public enum ConsoleType {
     GBA("Game Boy Advance", "mgba", ".gba"),
     NES("NES", "nestopia", ".nes"),
     SNES("Super Nintendo", "snes9x", ".sfc", ".smc"),
-    VIRTUAL_BOY("Virtual Boy", "mednafen_vb", ".vb", ".vboy");
+    VIRTUAL_BOY("Virtual Boy", "mednafen_vb", ".vb", ".vboy"),
+    DS("Nintendo DS", "desmume", ".nds");
 
     public final String label;
     public final String core;

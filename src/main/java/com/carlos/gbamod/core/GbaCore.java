@@ -1,5 +1,6 @@
 package com.carlos.gbamod.core;
 
+import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
@@ -10,6 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Envoltorio de un núcleo libretro (el de cualquier consola admitida). NO es seguro entre hilos:
@@ -25,15 +29,25 @@ public final class GbaCore implements AutoCloseable {
     private static final int ENV_GET_CAN_DUPE = 3;
     private static final int ENV_GET_SYSTEM_DIRECTORY = 9;
     private static final int ENV_SET_PIXEL_FORMAT = 10;
+    private static final int ENV_GET_VARIABLE = 15;
+    private static final int ENV_GET_LOG_INTERFACE = 27;
     private static final int ENV_GET_SAVE_DIRECTORY = 31;
     private static final int FORMAT_XRGB8888 = 1;
     private static final int FORMAT_RGB565 = 2;
     private static final int MEMORY_SAVE_RAM = 0;
 
+    /** Núcleos que no se apagan entre juegos. */
+    private static final Map<String, Libretro> KEPT = new ConcurrentHashMap<>();
+    /** El núcleo se queda con este puntero: no puede borrarlo el recolector. */
+    private static final Libretro.Log LOG = (level, format) -> { };
+
     private final Libretro lib;
+    private final String corePath;
+    private final java.util.Set<String> seen = new java.util.HashSet<>();
     private final Memory directory;
     private final Path saveFile;
     private final Path stateBase;
+    private final Path romPath;
 
     /** Último fotograma en formato ABGR (el que usa NativeImage). */
     private int[] frame = new int[0];
@@ -43,6 +57,12 @@ public final class GbaCore implements AutoCloseable {
     private int audioLength;
     private int pixelFormat;
     private int buttons;
+    /** Textos de opciones que el núcleo lee: hay que conservarlos en memoria. */
+    private final Map<String, Memory> options = new HashMap<>();
+    private final ConsoleType console;
+    /** Punto táctil en coordenadas de libretro (-32767..32767 sobre toda la imagen). */
+    private int touchX, touchY;
+    private boolean touching;
     private byte[] lastSave;
     private double fps;
     private double sampleRate;
@@ -58,37 +78,42 @@ public final class GbaCore implements AutoCloseable {
 
     public GbaCore(Path coreLibrary, Path rom, Path saveDir) throws IOException {
         Files.createDirectories(saveDir);
-        String file = rom.getFileName().toString();
-        // Las partidas de GBA conservan el nombre antiguo; el resto evita choques entre consolas
-        String name = ConsoleType.of(rom) == ConsoleType.GBA ? file.replaceFirst("\\.[^.]+$", "") : file;
-        saveFile = saveDir.resolve(name + ".sav");
-        stateBase = saveDir.resolve(name + ".state");
+        console = ConsoleType.of(rom);
+        romPath = rom;
+        saveFile = saveDir.resolve(saveName(rom) + ".sav");
+        stateBase = saveDir.resolve(saveName(rom) + ".state");
 
         byte[] dir = saveDir.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8);
         directory = new Memory(dir.length + 1L);
         directory.write(0, dir, 0, dir.length);
         directory.setByte(dir.length, (byte) 0);
 
-        byte[] bytes = Files.readAllBytes(rom);
-        if (bytes.length == 0) throw new IOException("La ROM está vacía");
+        // Las ROM de DS son enormes: el emulador las lee del disco, sin copiarlas en memoria
+        boolean fromDisk = console == ConsoleType.DS;
+        byte[] bytes = fromDisk ? new byte[0] : Files.readAllBytes(rom);
+        if (!fromDisk && bytes.length == 0 || Files.size(rom) == 0) throw new IOException("La ROM está vacía");
 
-        lib = Native.load(coreLibrary.toAbsolutePath().toString(), Libretro.class);
+        corePath = coreLibrary.toAbsolutePath().toString();
+        // El emulador de DS se cierra si se apaga y se vuelve a arrancar: se deja encendido
+        Libretro running = console == ConsoleType.DS ? KEPT.get(corePath) : null;
+        lib = running != null ? running : Native.load(corePath, Libretro.class);
         lib.retro_set_environment(environment);
-        lib.retro_init();
+        if (running == null) lib.retro_init();
+        if (console == ConsoleType.DS) KEPT.put(corePath, lib);
         lib.retro_set_video_refresh(video);
         lib.retro_set_audio_sample(audioSample);
         lib.retro_set_audio_sample_batch(audioBatch);
         lib.retro_set_input_poll(inputPoll);
         lib.retro_set_input_state(inputState);
 
-        Memory romMemory = new Memory(bytes.length);
-        romMemory.write(0, bytes, 0, bytes.length);
+        Memory romMemory = fromDisk ? null : new Memory(bytes.length);
+        if (!fromDisk) romMemory.write(0, bytes, 0, bytes.length);
         Libretro.GameInfo info = new Libretro.GameInfo();
         info.path = rom.toAbsolutePath().toString();
         info.data = romMemory;
         info.size = new Libretro.SizeT(bytes.length);
         if (!lib.retro_load_game(info)) {
-            lib.retro_deinit();
+            if (console != ConsoleType.DS) lib.retro_deinit();
             throw new IOException("El emulador no ha podido cargar la ROM");
         }
 
@@ -116,6 +141,12 @@ public final class GbaCore implements AutoCloseable {
         buttons = buttonMask;
         audioLength = 0;
         lib.retro_run();
+    }
+
+    public void setTouch(int x, int y, boolean down) {
+        touchX = x;
+        touchY = y;
+        touching = down;
     }
 
     // ---- Partidas guardadas (el guardado propio del juego) ----
@@ -147,9 +178,20 @@ public final class GbaCore implements AutoCloseable {
 
     // ---- Estados (guardado instantáneo) ----
 
-    /** El hueco 1 conserva el nombre antiguo, así no se pierde lo ya guardado. */
+    private static String saveName(Path rom) {
+        String file = rom.getFileName().toString();
+        // Las partidas de GBA conservan el nombre antiguo; el resto evita choques entre consolas
+        return ConsoleType.of(rom) == ConsoleType.GBA ? file.replaceFirst("\\.[^.]+$", "") : file;
+    }
+
+    /** Archivo de un hueco. El 1 conserva el nombre antiguo; el 0 es el autoguardado al salir. */
+    public static Path stateFile(Path saveDir, Path rom, int slot) {
+        String base = saveName(rom) + ".state";
+        return saveDir.resolve(slot == 1 ? base : slot == 0 ? base + ".auto" : base + slot);
+    }
+
     private Path stateFile(int slot) {
-        return slot <= 1 ? stateBase : stateBase.resolveSibling(stateBase.getFileName() + Integer.toString(slot));
+        return stateFile(stateBase.getParent(), romPath, slot);
     }
 
     public boolean saveState(int slot) throws IOException {
@@ -181,7 +223,7 @@ public final class GbaCore implements AutoCloseable {
             flushSave();
         } finally {
             lib.retro_unload_game();
-            lib.retro_deinit();
+            if (console != ConsoleType.DS) lib.retro_deinit();
         }
     }
 
@@ -191,6 +233,15 @@ public final class GbaCore implements AutoCloseable {
         switch (cmd) {
             case ENV_GET_CAN_DUPE -> data.setByte(0, (byte) 1);
             case ENV_GET_SYSTEM_DIRECTORY, ENV_GET_SAVE_DIRECTORY -> data.setPointer(0, directory);
+            // Algunos núcleos se cierran de golpe si no hay dónde escribir el registro
+            case ENV_GET_LOG_INTERFACE -> data.setPointer(0, CallbackReference.getFunctionPointer(LOG));
+            case ENV_GET_VARIABLE -> {
+                // struct retro_variable { const char *key; const char *value; }
+                String value = option(data.getPointer(0).getString(0));
+                System.out.println("opcion " + data.getPointer(0).getString(0) + " -> " + value);
+                if (value == null) return false;
+                data.setPointer(Native.POINTER_SIZE, options.computeIfAbsent(value, GbaCore::cString));
+            }
             case ENV_SET_PIXEL_FORMAT -> {
                 int format = data.getInt(0);
                 if (format != FORMAT_XRGB8888 && format != FORMAT_RGB565) return false;
@@ -199,6 +250,25 @@ public final class GbaCore implements AutoCloseable {
             default -> { return false; }
         }
         return true;
+    }
+
+    private static String option(String key) {
+        return switch (key) {
+            // El modo rápido (JIT) del emulador de DS cierra Java al abrir un segundo juego
+            case "desmume_cpu_mode" -> "interpreter";
+            case "desmume_pointer_type" -> "touch";
+            case "desmume_pointer_mouse" -> "enabled";
+            case "desmume_firmware_language" -> "Spanish";
+            default -> null;
+        };
+    }
+
+    private static Memory cString(String text) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        Memory memory = new Memory(bytes.length + 1L);
+        memory.write(0, bytes, 0, bytes.length);
+        memory.setByte(bytes.length, (byte) 0);
+        return memory;
     }
 
     private void video(Pointer data, int w, int h, Libretro.SizeT pitch) {
@@ -238,10 +308,14 @@ public final class GbaCore implements AutoCloseable {
 
     private short input(int port, int device, int index, int id) {
         if (port != 0) return 0;
+        if (console == ConsoleType.DS && seen.add(device + "/" + index + "/" + id)) System.out.println("pide " + device + "/" + index + "/" + id);
         if (device == 1) { // mando digital
             return (short) (id >= 0 && id < 16 ? (buttons >> id) & 1 : 0);
         }
-        if (device == 5 && index == 1) { // stick derecho: id 0 = X, 1 = Y
+        if (device == 6 && index == 0) { // puntero (pantalla táctil de DS)
+            return (short) (id == 0 ? touchX : id == 1 ? touchY : id == 2 && touching ? 1 : 0);
+        }
+        if (console != ConsoleType.DS && device == 5 && index == 1) { // stick derecho: id 0 = X, 1 = Y
             int negative = id == 0 ? LEFT2 : UP2;
             int positive = id == 0 ? RIGHT2 : DOWN2;
             return (short) ((((buttons >> positive) & 1) - ((buttons >> negative) & 1)) * 0x7FFF);

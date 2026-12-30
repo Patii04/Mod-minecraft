@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -29,6 +30,7 @@ public final class ArcadeSessions {
 
     private static final class Session {
         final UUID user;
+        String title = "";
         final Set<UUID> viewers = new HashSet<>();
         final Set<UUID> rejected = new HashSet<>();
         Session(UUID user) { this.user = user; }
@@ -68,6 +70,7 @@ public final class ArcadeSessions {
             stopListening(player);
             session = new Session(player.getUUID());
             SESSIONS.put(machine, session);
+            ArcadeBlock.setLit(player.serverLevel(), pos, true);
             updateViewers(player.server, machine, session);
         }
         PacketDistributor.sendToPlayer(player, new Payloads.Open(pos, Config.FPS.get()));
@@ -112,6 +115,7 @@ public final class ArcadeSessions {
         LISTENING.values().removeIf(machine::equals);
         ServerLevel level = server.getLevel(machine.dimension());
         if (level == null) return;
+        if (level.isLoaded(machine.pos())) ArcadeBlock.setLit(level, machine.pos(), false);
         Payloads.Off off = new Payloads.Off(machine.pos());
         for (ServerPlayer player : level.players()) {
             PacketDistributor.sendToPlayer(player, off);
@@ -136,9 +140,23 @@ public final class ArcadeSessions {
             } else if (session.viewers.size() < Config.MAX_VIEWERS.get()) {
                 session.viewers.add(id);
                 PacketDistributor.sendToPlayer(player,
-                        new Payloads.Playing(machine.pos(), user.getGameProfile().getName()));
+                        new Payloads.Playing(machine.pos(), user.getGameProfile().getName(), session.title));
             } else if (session.rejected.add(id)) {
                 tell(player, "Esa máquina ya tiene el máximo de espectadores");
+            }
+        }
+    }
+
+    /** El jugador dice a qué está jugando, para el cartel. */
+    static void title(ServerPlayer sender, Payloads.Title title) {
+        Session session = ownedBy(sender, title.pos());
+        if (session == null) return;
+        session.title = title.title();
+        for (UUID id : session.viewers) {
+            ServerPlayer player = sender.server.getPlayerList().getPlayer(id);
+            if (player != null) {
+                PacketDistributor.sendToPlayer(player,
+                        new Payloads.Playing(title.pos(), sender.getGameProfile().getName(), session.title));
             }
         }
     }
@@ -196,6 +214,11 @@ public final class ArcadeSessions {
         List<GlobalPos> mine = SESSIONS.entrySet().stream()
                 .filter(e -> e.getValue().user.equals(player.getUUID())).map(Map.Entry::getKey).toList();
         mine.forEach(machine -> free(player.server, machine));
+    }
+
+    /** Antes de guardar el mundo: que no queden muebles encendidos. */
+    public static void onStopping(ServerStoppingEvent event) {
+        new ArrayList<>(SESSIONS.keySet()).forEach(machine -> free(event.getServer(), machine));
     }
 
     public static void onStopped(ServerStoppedEvent event) {

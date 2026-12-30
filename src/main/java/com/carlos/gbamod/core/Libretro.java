@@ -31,6 +31,9 @@ interface Libretro extends Library {
         public double fps, sampleRate;
     }
 
+    /** El núcleo manda texto con formato; solo importa que la función exista. */
+    interface Log extends Callback { void invoke(int level, Pointer format); }
+
     interface Environment extends Callback { boolean invoke(int cmd, Pointer data); }
     interface VideoRefresh extends Callback { void invoke(Pointer data, int width, int height, SizeT pitch); }
     interface AudioSample extends Callback { void invoke(short left, short right); }

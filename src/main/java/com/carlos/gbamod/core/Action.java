@@ -9,6 +9,7 @@ public enum Action {
     LEFT2("2ª izq.", 18, 74, 104), RIGHT2("2ª der.", 19, 76, 105),
     FAST("Rápido", -1, 258, 111), SAVE("Guardar", -1, 294, 9), LOAD("Cargar", -1, 297, 10),
     SLOT("Cambiar hueco", -1, 295, 109),
+    TOUCH("Tocar", -1, 32, -1), LAYOUT("Pantallas", -1, 296, -1), SHARE("Qué ven", -1, 298, -1),
     EXIT("Salir", -1, -1, -1);
 
     public final String label;

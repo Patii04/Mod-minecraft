@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -49,6 +51,16 @@ public final class GameList {
             Files.writeString(saveDir.resolve(game + ".hueco"), Integer.toString(slot));
         } catch (IOException e) {
             // no se recordará: no pasa nada
+        }
+    }
+
+    /** Fecha del guardado de un hueco, o "vacío". */
+    public static String slotTime(Path saveDir, Path rom, int slot) {
+        try {
+            return DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+                    .format(Files.getLastModifiedTime(GbaCore.stateFile(saveDir, rom, slot)).toInstant());
+        } catch (IOException e) {
+            return "vacío";
         }
     }
 

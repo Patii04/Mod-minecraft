@@ -139,9 +139,8 @@ public final class ArcadeClient {
 
     private static boolean machineScreenOpen() {
         var screen = Minecraft.getInstance().screen;
-        return screen instanceof RomListScreen list && list.machine() != null
-                || screen instanceof GbaScreen game && game.machine() != null
-                || screen instanceof ControlsScreen controls && controls.machine() != null;
+        return screen instanceof PadMenuScreen menu && menu.machine() != null
+                || screen instanceof GbaScreen game && game.machine() != null;
     }
 
     static void onTick(ClientTickEvent.Post event) {

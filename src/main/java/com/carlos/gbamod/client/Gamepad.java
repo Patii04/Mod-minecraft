@@ -1,10 +1,12 @@
 package com.carlos.gbamod.client;
 
+import com.carlos.gbamod.core.PadArt;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWGamepadState;
 
 import java.nio.ByteBuffer;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -35,6 +37,35 @@ final class Gamepad {
             }
         }
         return codes;
+    }
+
+    /** Adivina el diseño por el nombre del primer mando conectado. */
+    static PadArt.Style detect() {
+        for (int id = GLFW.GLFW_JOYSTICK_1; id <= GLFW.GLFW_JOYSTICK_LAST; id++) {
+            if (!GLFW.glfwJoystickPresent(id)) continue;
+            String name = (GLFW.glfwGetJoystickName(id) + " " + GLFW.glfwGetGamepadName(id)).toLowerCase(Locale.ROOT);
+            if (name.contains("ps5") || name.contains("ps4") || name.contains("dualsense") || name.contains("dualshock")
+                    || name.contains("wireless controller") && !name.contains("xbox")) return PadArt.Style.DUALSENSE;
+            if (name.contains("nintendo") || name.contains("switch") || name.contains("pro controller")) {
+                return PadArt.Style.SWITCH_PRO;
+            }
+            return PadArt.Style.XBOX;
+        }
+        return PadArt.Style.XBOX;
+    }
+
+    /** El diseño elegido a mano, o el detectado. */
+    static PadArt.Style style() {
+        PadArt.Style chosen = GbaClient.bindings().style();
+        return chosen != null ? chosen : detect();
+    }
+
+    /** Hay un mando que no es estándar: el dibujo no le sirve. */
+    static boolean nonStandard() {
+        for (int id = GLFW.GLFW_JOYSTICK_1; id <= GLFW.GLFW_JOYSTICK_LAST; id++) {
+            if (GLFW.glfwJoystickPresent(id) && !GLFW.glfwJoystickIsGamepad(id)) return true;
+        }
+        return false;
     }
 
     private static void raw(int id, Set<Integer> codes) {

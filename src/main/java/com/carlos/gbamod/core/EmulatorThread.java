@@ -51,6 +51,13 @@ public final class EmulatorThread extends Thread {
     public void setButtons(int mask) { buttons = mask; }
     public void setFastForward(boolean on) { fastForward = on; }
     public void setVolume(float v) { volume = v; }
+    private volatile int slot = 1;
+
+    public void setSlot(int value) {
+        slot = value;
+        message = "Hueco " + value + " de 3 elegido";
+    }
+
     public void requestSaveState() { saveRequested = true; }
     public void requestLoadState() { loadRequested = true; }
     public String message() { return message; }
@@ -90,11 +97,11 @@ public final class EmulatorThread extends Thread {
             while (running) {
                 if (saveRequested) {
                     saveRequested = false;
-                    message = gba.saveState() ? "Estado guardado" : "No se pudo guardar el estado";
+                    message = gba.saveState(slot) ? "Estado guardado en el hueco " + slot : "No se pudo guardar el estado";
                 }
                 if (loadRequested) {
                     loadRequested = false;
-                    message = gba.loadState() ? "Estado cargado" : "No hay estado guardado";
+                    message = gba.loadState(slot) ? "Cargado el hueco " + slot : "El hueco " + slot + " está vacío";
                 }
 
                 boolean fast = fastForward;

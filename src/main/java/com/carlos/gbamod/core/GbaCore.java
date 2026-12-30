@@ -33,7 +33,7 @@ public final class GbaCore implements AutoCloseable {
     private final Libretro lib;
     private final Memory directory;
     private final Path saveFile;
-    private final Path stateFile;
+    private final Path stateBase;
 
     /** Último fotograma en formato ABGR (el que usa NativeImage). */
     private int[] frame = new int[0];
@@ -62,7 +62,7 @@ public final class GbaCore implements AutoCloseable {
         // Las partidas de GBA conservan el nombre antiguo; el resto evita choques entre consolas
         String name = ConsoleType.of(rom) == ConsoleType.GBA ? file.replaceFirst("\\.[^.]+$", "") : file;
         saveFile = saveDir.resolve(name + ".sav");
-        stateFile = saveDir.resolve(name + ".state");
+        stateBase = saveDir.resolve(name + ".state");
 
         byte[] dir = saveDir.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8);
         directory = new Memory(dir.length + 1L);
@@ -147,17 +147,22 @@ public final class GbaCore implements AutoCloseable {
 
     // ---- Estados (guardado instantáneo) ----
 
-    public boolean saveState() throws IOException {
+    /** El hueco 1 conserva el nombre antiguo, así no se pierde lo ya guardado. */
+    private Path stateFile(int slot) {
+        return slot <= 1 ? stateBase : stateBase.resolveSibling(stateBase.getFileName() + Integer.toString(slot));
+    }
+
+    public boolean saveState(int slot) throws IOException {
         int size = lib.retro_serialize_size().intValue();
         Memory buffer = new Memory(size);
         if (!lib.retro_serialize(buffer, new Libretro.SizeT(size))) return false;
-        writeSafely(stateFile, buffer.getByteArray(0, size));
+        writeSafely(stateFile(slot), buffer.getByteArray(0, size));
         return true;
     }
 
-    public boolean loadState() throws IOException {
-        if (!Files.exists(stateFile)) return false;
-        byte[] data = Files.readAllBytes(stateFile);
+    public boolean loadState(int slot) throws IOException {
+        if (!Files.exists(stateFile(slot))) return false;
+        byte[] data = Files.readAllBytes(stateFile(slot));
         if (data.length == 0) return false;
         Memory buffer = new Memory(data.length);
         buffer.write(0, data, 0, data.length);

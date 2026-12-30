@@ -4,6 +4,7 @@ import com.carlos.gbamod.core.Action;
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
 import com.carlos.gbamod.core.EmulatorThread;
+import com.carlos.gbamod.core.GameList;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -25,6 +26,7 @@ public class GbaScreen extends Screen {
     private Set<Action> before = EnumSet.noneOf(Action.class);
     private EmulatorThread emulator;
     private long comboSince;
+    private int slot = 1;
 
     public GbaScreen(Path rom, BlockPos machine) {
         super(Component.literal(machine == null ? "Game Boy Advance" : "Máquina arcade"));
@@ -42,6 +44,8 @@ public class GbaScreen extends Screen {
         emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
         if (machine != null) emulator.enableTap();
         before = actions(Gamepad.pressed()); // lo que ya venía pulsado no cuenta
+        slot = GameList.slot(GbaClient.saves(), rom.getFileName().toString());
+        emulator.setSlot(slot);
         emulator.start();
     }
 
@@ -71,6 +75,11 @@ public class GbaScreen extends Screen {
         }
         emulator.setButtons(mask);
         emulator.setFastForward(now.contains(Action.FAST));
+        if (now.contains(Action.SLOT) && !before.contains(Action.SLOT)) {
+            slot = slot % 3 + 1;
+            emulator.setSlot(slot);
+            GameList.setSlot(GbaClient.saves(), rom.getFileName().toString(), slot);
+        }
         if (now.contains(Action.SAVE) && !before.contains(Action.SAVE)) emulator.requestSaveState();
         if (now.contains(Action.LOAD) && !before.contains(Action.LOAD)) emulator.requestLoadState();
 
@@ -126,9 +135,11 @@ public class GbaScreen extends Screen {
         if (error != null) {
             graphics.drawCenteredString(font, "Error: " + error, width / 2, top + h / 2, 0xFF5555);
         }
-        graphics.drawCenteredString(font, "Esc o Select+Start (1 s) = salir. Botones en \"Controles\"",
+        graphics.drawCenteredString(font, "Esc o Select+Start (1 s) = volver a la lista",
                 width / 2, top + h + 8, 0xAAAAAA);
         graphics.drawString(font, emulator.message(), 4, 4, 0xFFFF55);
+        String chosen = "Hueco " + slot + "/3";
+        graphics.drawString(font, chosen, width - font.width(chosen) - 4, 4, 0xFFFFFF);
     }
 
     @Override
@@ -141,6 +152,11 @@ public class GbaScreen extends Screen {
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
         keys.remove(keyCode);
         return true;
+    }
+
+    @Override
+    public void onClose() {
+        minecraft.setScreen(new RomListScreen(machine));
     }
 
     /** Se llama siempre que la pantalla se cierra, sea por Esc o por otra causa. */

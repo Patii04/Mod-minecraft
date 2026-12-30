@@ -51,6 +51,36 @@ public final class Bindings {
         save();
     }
 
+    /** Pone la acción en ese botón. Lo que hubiera allí pasa al botón que tenía la acción. */
+    public void assign(Action action, ConsoleType profile, boolean pad, int code) {
+        int old = get(action, profile, pad);
+        for (Action other : Action.values()) {
+            if (other != action && get(other, profile, pad) == code) set(other, profile, pad, old);
+        }
+        set(action, profile, pad, code);
+    }
+
+    /** Deja ese botón sin ninguna acción. */
+    public void clear(ConsoleType profile, boolean pad, int code) {
+        for (Action action : Action.values()) {
+            if (get(action, profile, pad) == code) set(action, profile, pad, -1);
+        }
+    }
+
+    /** Diseño de mando elegido a mano, o null para detectarlo solo. */
+    public PadArt.Style style() {
+        try {
+            return PadArt.Style.valueOf(values.getProperty("diseno", ""));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    public void setStyle(PadArt.Style style) {
+        values.setProperty("diseno", style.name());
+        save();
+    }
+
     /** Volumen del emulador, de 0 a 100. */
     public int volume() {
         return Math.max(0, Math.min(100, number("volumen", 100)));

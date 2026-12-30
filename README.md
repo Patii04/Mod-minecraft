@@ -21,8 +21,14 @@ Objeto "Game Boy Advance" que abre una pantalla donde jugar, usando el núcleo m
 ## Controles
 Se cambian en la lista de juegos, botón "Controles y volumen" (teclado y mando, para todas las consolas o una).
 Por defecto: X = A, Z = B, V = X, C = Y, A = L, S = R, Intro = Start, Borrar = Select, Tab = rápido,
-F5/F8 = guardar/cargar, Esc = salir. Mando: botones por posición, gatillo derecho = rápido,
-L3/R3 = guardar/cargar, Select+Start 1 s = salir.
+F5/F8 = guardar/cargar, F6 = cambiar de hueco, Esc = volver a la lista. Mando: botones por posición, gatillo derecho = rápido,
+L3/R3 = guardar/cargar, gatillo izquierdo = cambiar de hueco, Select+Start 1 s = volver a la lista.
+
+El botón "Mando" abre un dibujo del mando: pincha un botón para cambiarlo. Para volver con el mando, mantén B (Círculo en DualSense).
+Los menús se manejan con cruceta o stick; en la lista, LB/RB pasan de página.
+
+## Guardado
+3 huecos de estado por juego. El hueco 1 es el estado que ya tenías guardado.
 
 ## Multijugador
 Agachado + clic derecho con la mano vacía en una máquina ocupada: escuchar o silenciar.

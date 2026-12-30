@@ -3,6 +3,7 @@ package com.carlos.gbamod.client;
 import com.carlos.gbamod.core.Action;
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
+import com.carlos.gbamod.core.PadArt;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -17,9 +18,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Cambiar los botones del teclado y del mando, y el volumen del emulador. */
-public class ControlsScreen extends Screen {
+public class ControlsScreen extends PadMenuScreen {
     private final Screen parent;
-    private final BlockPos machine;
     private final Bindings bindings = GbaClient.bindings();
     private boolean pad;
     private ConsoleType profile;
@@ -28,12 +28,13 @@ public class ControlsScreen extends Screen {
     private final Set<Integer> keys = new LinkedHashSet<>();
 
     ControlsScreen(Screen parent, BlockPos machine) {
-        super(Component.literal("Controles"));
+        super(Component.literal("Controles"), machine);
         this.parent = parent;
-        this.machine = machine;
     }
 
-    BlockPos machine() { return machine; }
+    /** Mientras espera un botón, el mando no mueve el menú. */
+    @Override
+    protected boolean padNavigation() { return waiting == null; }
 
     private String codeName(int code) {
         if (pad) return Gamepad.name(code);
@@ -49,7 +50,15 @@ public class ControlsScreen extends Screen {
     protected void init() {
         int x = width / 2 - 180;
         add("Teclado", x, 24, 88, () -> { pad = false; waiting = null; rebuildWidgets(); }).active = pad;
-        add("Mando", x + 90, 24, 88, () -> { pad = true; waiting = null; rebuildWidgets(); }).active = !pad;
+        add("Mando", x + 90, 24, 88, () -> {
+            waiting = null;
+            if (!Gamepad.nonStandard()) {
+                minecraft.setScreen(new PadScreen(this, machine));
+                return;
+            }
+            pad = true; // mando raro: se configura con la lista
+            rebuildWidgets();
+        }).active = !pad;
         add("Consola: " + (profile == null ? "Todas" : profile.label), x + 182, 24, 178, () -> {
             int next = profile == null ? 0 : profile.ordinal() + 1;
             profile = next < ConsoleType.values().length ? ConsoleType.values()[next] : null;
@@ -85,11 +94,18 @@ public class ControlsScreen extends Screen {
 
     @Override
     public void tick() {
-        if (!pad || waiting == null) return;
+        super.tick();
+        if (waiting == null) return;
         Set<Integer> now = Gamepad.pressed();
         for (int code : now) {
-            if (!before.contains(code)) {
+            if (before.contains(code)) continue;
+            if (pad) {
                 assign(code);
+                return;
+            }
+            if (code == (Gamepad.style() == PadArt.Style.SWITCH_PRO ? 0 : 1)) { // cancelar con el mando
+                waiting = null;
+                rebuildWidgets();
                 return;
             }
         }
@@ -130,7 +146,4 @@ public class ControlsScreen extends Screen {
     public void onClose() {
         minecraft.setScreen(parent);
     }
-
-    @Override
-    public boolean isPauseScreen() { return false; }
 }

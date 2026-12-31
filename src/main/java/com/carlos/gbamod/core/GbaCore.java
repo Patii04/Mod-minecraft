@@ -41,6 +41,8 @@ public final class GbaCore implements AutoCloseable {
 
     /** Núcleos que no se apagan entre juegos. */
     private static final Map<String, Libretro> KEPT = new ConcurrentHashMap<>();
+    /** Formato de imagen de cada núcleo que sigue encendido: solo lo dice la primera vez. */
+    private static final Map<String, Integer> KEPT_FORMAT = new ConcurrentHashMap<>();
     /** El núcleo se queda con este puntero: no puede borrarlo el recolector. */
     private static final Libretro.Log LOG = (level, format) -> { };
 
@@ -98,6 +100,7 @@ public final class GbaCore implements AutoCloseable {
         keep = console == ConsoleType.DS && !melon;
         Libretro running = keep ? KEPT.get(corePath) : null;
         lib = running != null ? running : Native.load(corePath, Libretro.class);
+        if (running != null) pixelFormat = KEPT_FORMAT.getOrDefault(corePath, 0);
         lib.retro_set_environment(environment);
         if (running == null) lib.retro_init();
         if (keep) KEPT.put(corePath, lib);
@@ -261,6 +264,7 @@ public final class GbaCore implements AutoCloseable {
                 int format = data.getInt(0);
                 if (format != FORMAT_XRGB8888 && format != FORMAT_RGB565) return false;
                 pixelFormat = format;
+                if (keep) KEPT_FORMAT.put(corePath, format);
             }
             default -> { return false; }
         }
@@ -268,7 +272,7 @@ public final class GbaCore implements AutoCloseable {
     }
 
     /** DS: se usa melonDS (true) o DeSmuME. Sus estados no son compatibles y van en archivos distintos. */
-    public static volatile boolean dsMelon = true;
+    public static volatile boolean dsMelon = false;
 
     /** DS: modo rápido del emulador. DeSmuME solo lo lee en el primer juego tras arrancar Minecraft. */
     public static volatile boolean dsFast = true;
@@ -316,9 +320,12 @@ public final class GbaCore implements AutoCloseable {
             case "desmume_num_cores" -> "4";
             case "desmume_pointer_mouse" -> "enabled";
             case "desmume_firmware_language" -> "Spanish";
-            case "melonds_jit_enable" -> dsFast ? "enabled" : "disabled";
+            // Sin modo rápido: es el sospechoso del cierre en Windows
+            case "melonds_jit_enable" -> "disabled";
             // Este atajo del modo rápido atrapa fallos de memoria y puede chocar con Java
             case "melonds_jit_fast_memory" -> "disabled";
+            // El mod no usa la red del emulador, que en Windows toca controladores del sistema
+            case "melonds_network_mode" -> "disabled";
             case "melonds_render_mode" -> "software";
             // Sin tarjetas SD simuladas, que crearían archivos grandes en las partidas
             case "melonds_homebrew_sdcard", "melonds_dsi_sdcard" -> "disabled";

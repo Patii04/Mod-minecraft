@@ -21,7 +21,8 @@ public final class GbaClient {
     static Bindings bindings() {
         if (bindings == null) {
             bindings = new Bindings(root().resolve("controles.properties"));
-            GbaCore.dsMelon = !"desmume".equals(bindings.option("ds.emulador", "melonds"));
+            // Nombre nuevo de la opción: así quien tenía melonDS vuelve a DeSmuME
+            GbaCore.dsMelon = "melonds".equals(bindings.option("ds.motor", "desmume"));
         }
         return bindings;
     }

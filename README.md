@@ -28,8 +28,8 @@ El botón "Mando" abre un dibujo del mando: pincha un botón para cambiarlo. Par
 Los menús se manejan con cruceta o stick; en la lista, LB/RB pasan de página.
 
 ## Nintendo DS
-No hace falta BIOS. Hay dos emuladores y se cambian arriba a la derecha en Controles: melonDS (más fiel, por
-defecto) y DeSmuME (el de la 0.7). Cada uno guarda sus partidas aparte: las de uno no aparecen en el otro.
+No hace falta BIOS. Hay dos emuladores y se cambian arriba a la derecha en Controles: DeSmuME (por defecto) y
+melonDS (en pruebas: en algún PC con Windows cierra Minecraft). Cada uno guarda sus partidas aparte: las de uno no aparecen en el otro.
 Si un juego de DS cierra Minecraft, pon "DS rápida: No" en Controles (antes de abrir ningún juego de DS).
  Pulsa "Bajar emuladores" otra vez para descargar el de DS.
 Si melonDS dice que una ROM está cifrada, ábrela con DeSmuME.

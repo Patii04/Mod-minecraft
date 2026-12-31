@@ -75,7 +75,7 @@ public class ControlsScreen extends PadMenuScreen {
 
         // Cambiar de emulador de DS: cada uno guarda sus propias partidas
         add("DS: " + (GbaCore.dsMelon ? "melonDS" : "DeSmuME"), x + 272, 4, 88, () -> {
-            bindings.setOption("ds.emulador", GbaCore.dsMelon ? "desmume" : "melonds");
+            bindings.setOption("ds.motor", GbaCore.dsMelon ? "desmume" : "melonds");
             GbaCore.dsMelon = !GbaCore.dsMelon;
             rebuildWidgets();
         });

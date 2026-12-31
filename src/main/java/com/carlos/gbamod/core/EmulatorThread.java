@@ -23,7 +23,8 @@ public final class EmulatorThread extends Thread {
     private volatile String error;
 
     public EmulatorThread(Path core, Path rom, Path saves) {
-        super("Emulador gbamod");
+        // Con pila de sobra: algunos emuladores usan mucha y, si se agota, Windows cierra el juego sin avisar
+        super(null, null, "Emulador gbamod", 16L << 20);
         this.core = core;
         this.rom = rom;
         this.saves = saves;

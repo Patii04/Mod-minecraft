@@ -5,7 +5,9 @@ import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
 import com.carlos.gbamod.core.DsView;
 import com.carlos.gbamod.core.EmulatorThread;
+import com.carlos.gbamod.core.GbaCore;
 import com.carlos.gbamod.core.GameList;
+import com.carlos.gbamod.core.Skin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -40,6 +42,9 @@ public class GbaScreen extends Screen {
     private boolean rearrange;
     /** Rectángulo de la imagen en pantalla. */
     private float left, top, scale = 1;
+    /** Dónde ha quedado la pantalla táctil en la ventana. */
+    private float touchX, touchY, touchW = DsView.WIDTH, touchH = DsView.HEIGHT;
+    private DsFrame frameArt;
     // Puntero táctil (DS), en píxeles de la pantalla de abajo
     private float cursorX = DsView.WIDTH / 2f, cursorY = DsView.HEIGHT / 2f;
     private boolean mouseTouch, padTouch;
@@ -67,6 +72,7 @@ public class GbaScreen extends Screen {
     protected void init() {
         keys.clear();
         if (emulator == null) { // init() se repite al cambiar el tamaño de la ventana
+            GbaCore.dsFast = !"no".equals(bindings.option("ds.rapida", "si"));
             emulator = new EmulatorThread(GbaClient.coreFile(type), rom, GbaClient.saves());
             if (machine != null) emulator.enableTap();
             if (resume) emulator.resumeAuto();
@@ -207,17 +213,12 @@ public class GbaScreen extends Screen {
         emulator.setTouch(DsView.pointerX(cursorX), DsView.pointerY(cursorY), mouseTouch || padTouch);
     }
 
-    /** Dónde empieza la pantalla de abajo dentro de la imagen, según la colocación. */
-    private float touchLeft() {
-        return left + (bindings.dsLayout() == DsView.Layout.SIDE ? DsView.WIDTH * scale : 0);
-    }
-
-    private float touchTop() {
-        return top + (bindings.dsLayout() == DsView.Layout.SIDE ? 0 : DsView.HEIGHT * scale);
+    private boolean console() {
+        return ds && bindings.dsLayout() == DsView.Layout.CONSOLE;
     }
 
     private boolean mouseOnTouchScreen(double x, double y, boolean start) {
-        float px = (float) (x - touchLeft()) / scale, py = (float) (y - touchTop()) / scale;
+        float px = (float) (x - touchX) / touchW * DsView.WIDTH, py = (float) (y - touchY) / touchH * DsView.HEIGHT;
         if (start && (px < 0 || py < 0 || px >= DsView.WIDTH || py >= DsView.HEIGHT)) return false;
         cursorX = Math.max(0, Math.min(DsView.WIDTH - 1, px));
         cursorY = Math.max(0, Math.min(DsView.HEIGHT - 1, py));
@@ -320,32 +321,67 @@ public class GbaScreen extends Screen {
 
     private void draw(GuiGraphics graphics) {
         int w = screen.width(), h = screen.height();
+        boolean framed = console() && w == DsView.WIDTH && h == DsView.HEIGHT * 2;
+        if (framed && frameArt == null) frameArt = DsFrame.load();
         float availableW = width - 16, availableH = height - 62;
-        float pictureW = ds ? w : h * screen.aspect, pictureH = h;
+        float pictureW = framed ? frameArt.width : ds ? w : h * screen.aspect;
+        float pictureH = framed ? frameArt.height : h;
         scale = Math.min(availableW / pictureW, availableH / pictureH);
         if (sharp()) { // un número entero de píxeles del monitor por cada píxel del juego
             float gui = (float) minecraft.getWindow().getGuiScale();
-            float whole = (float) Math.floor(scale * gui);
-            if (whole >= 1) scale = whole / gui;
+            // con marco, lo que tiene que quedar entero es el píxel de la pantalla, no el del dibujo
+            float unit = framed ? frameArt.top.w() / DsView.WIDTH : 1;
+            float whole = (float) Math.floor(scale * unit * gui);
+            if (whole >= 1) scale = whole / gui / unit;
         }
         float shownW = pictureW * scale, shownH = pictureH * scale;
         left = (width - shownW) / 2;
         top = 15 + (availableH - shownH) / 2;
-        graphics.fill((int) left - 2, (int) top - 2, (int) (left + shownW) + 2, (int) (top + shownH) + 2, 0xFF303040);
-        graphics.pose().pushPose();
-        graphics.pose().translate(left, top, 0);
-        graphics.pose().scale(shownW / w, shownH / h, 1);
-        graphics.blit(screen.id(), 0, 0, w, h, 0, 0, w, h, w, h);
-        graphics.pose().popPose();
+
+        if (framed) {
+            graphics.pose().pushPose();
+            graphics.pose().translate(left, top, 0);
+            graphics.pose().scale(scale, scale, 1);
+            frameArt.draw(graphics, font, before);
+            graphics.pose().popPose();
+            half(graphics, frameArt.top, 0);
+            half(graphics, frameArt.bottom, DsView.HEIGHT);
+            touchX = left + frameArt.bottom.x() * scale;
+            touchY = top + frameArt.bottom.y() * scale;
+            touchW = frameArt.bottom.w() * scale;
+            touchH = frameArt.bottom.h() * scale;
+        } else {
+            graphics.fill((int) left - 2, (int) top - 2, (int) (left + shownW) + 2, (int) (top + shownH) + 2, 0xFF303040);
+            graphics.pose().pushPose();
+            graphics.pose().translate(left, top, 0);
+            graphics.pose().scale(shownW / w, shownH / h, 1);
+            graphics.blit(screen.id(), 0, 0, w, h, 0, 0, w, h, w, h);
+            graphics.pose().popPose();
+            boolean side = bindings.dsLayout() == DsView.Layout.SIDE;
+            touchX = left + (side ? DsView.WIDTH * scale : 0);
+            touchY = top + (side ? 0 : DsView.HEIGHT * scale);
+            touchW = DsView.WIDTH * scale;
+            touchH = DsView.HEIGHT * scale;
+        }
 
         if (ds && System.currentTimeMillis() < cursorShownUntil) {
-            int x = (int) (touchLeft() + cursorX * scale), y = (int) (touchTop() + cursorY * scale);
+            int x = (int) (touchX + cursorX / DsView.WIDTH * touchW), y = (int) (touchY + cursorY / DsView.HEIGHT * touchH);
             int color = mouseTouch || padTouch ? 0xFFFFE14D : 0xFFFFFFFF;
             graphics.fill(x - 5, y - 1, x + 6, y + 2, 0xFF000000);
             graphics.fill(x - 1, y - 5, x + 2, y + 6, 0xFF000000);
             graphics.fill(x - 4, y, x + 5, y + 1, color);
             graphics.fill(x, y - 4, x + 1, y + 5, color);
         }
+    }
+
+    /** Una de las dos pantallas del fotograma dentro de su hueco del marco. */
+    private void half(GuiGraphics graphics, Skin.Area area, int fromY) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(left + area.x() * scale, top + area.y() * scale, 0);
+        graphics.pose().scale(area.w() * scale / DsView.WIDTH, area.h() * scale / DsView.HEIGHT, 1);
+        graphics.blit(screen.id(), 0, 0, DsView.WIDTH, DsView.HEIGHT, 0, fromY, DsView.WIDTH, DsView.HEIGHT,
+                DsView.WIDTH, DsView.HEIGHT * 2);
+        graphics.pose().popPose();
     }
 
     @Override
@@ -373,6 +409,10 @@ public class GbaScreen extends Screen {
             emulator.shutdown();
             emulator = null;
             screen.release();
+            if (frameArt != null) {
+                frameArt.release();
+                frameArt = null;
+            }
             if (machine != null) ArcadeClient.title(machine, "");
         }
     }

@@ -2,6 +2,7 @@ package com.carlos.gbamod.client;
 
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
+import com.carlos.gbamod.core.GbaCore;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
 import net.neoforged.fml.loading.FMLPaths;
@@ -18,7 +19,10 @@ public final class GbaClient {
     private GbaClient() { }
 
     static Bindings bindings() {
-        if (bindings == null) bindings = new Bindings(root().resolve("controles.properties"));
+        if (bindings == null) {
+            bindings = new Bindings(root().resolve("controles.properties"));
+            GbaCore.dsMelon = !"desmume".equals(bindings.option("ds.emulador", "melonds"));
+        }
         return bindings;
     }
 
@@ -28,7 +32,14 @@ public final class GbaClient {
 
     static Path coreFile(ConsoleType type) {
         String extension = Platform.isWindows() ? ".dll" : Platform.isMac() ? ".dylib" : ".so";
-        return root().resolve("core").resolve(type.core + "_libretro" + extension);
+        return root().resolve("core").resolve(coreName(type) + "_libretro" + extension);
+    }
+
+    /** La DS tiene dos emuladores a elegir en Controles. */
+    private static String coreName(ConsoleType type) {
+        if (type != ConsoleType.DS) return type.core;
+        bindings(); // carga la elección guardada
+        return GbaCore.dsMelon ? "melondsds" : "desmume";
     }
 
     /** La consola portátil: solo juegos de GBA. */

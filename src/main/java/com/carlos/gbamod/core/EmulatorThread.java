@@ -180,7 +180,7 @@ public final class EmulatorThread extends Thread {
         try {
             AudioFormat format = new AudioFormat(rate, 16, 2, true, false);
             SourceDataLine line = AudioSystem.getSourceDataLine(format);
-            line.open(format, (int) (rate / 8) * 4); // búfer de 125 ms
+            line.open(format, (int) (rate / 5) * 4); // búfer de 200 ms, margen contra los chasquidos
             line.start();
             return line;
         } catch (Exception e) {

@@ -96,7 +96,11 @@ public final class Bindings {
     }
 
     public DsView.Layout dsLayout() {
-        return "SIDE".equals(option("ds.pantallas", "")) ? DsView.Layout.SIDE : DsView.Layout.STACKED;
+        try {
+            return DsView.Layout.valueOf(option("ds.pantallas", "STACKED"));
+        } catch (IllegalArgumentException e) {
+            return DsView.Layout.STACKED;
+        }
     }
 
     public DsView.Share dsShare() {

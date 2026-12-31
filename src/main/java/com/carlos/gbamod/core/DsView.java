@@ -5,7 +5,7 @@ public final class DsView {
     public static final int WIDTH = 256, HEIGHT = 192;
 
     public enum Layout {
-        STACKED("Encima"), SIDE("Al lado");
+        STACKED("Encima"), SIDE("Al lado"), CONSOLE("Consola");
         public final String label;
         Layout(String label) { this.label = label; }
     }
@@ -28,7 +28,7 @@ public final class DsView {
             int from = what == Share.TOP ? 0 : screen;
             return new Picture(WIDTH, HEIGHT, java.util.Arrays.copyOfRange(source, from, from + screen));
         }
-        if (layout == Layout.STACKED) return new Picture(WIDTH, HEIGHT * 2, source);
+        if (layout != Layout.SIDE) return new Picture(WIDTH, HEIGHT * 2, source);
         int[] out = new int[screen * 2];
         for (int y = 0; y < HEIGHT; y++) {
             System.arraycopy(source, y * WIDTH, out, y * WIDTH * 2, WIDTH);

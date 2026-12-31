@@ -28,9 +28,24 @@ El botón "Mando" abre un dibujo del mando: pincha un botón para cambiarlo. Par
 Los menús se manejan con cruceta o stick; en la lista, LB/RB pasan de página.
 
 ## Nintendo DS
-No hace falta BIOS. Pulsa "Bajar emuladores" otra vez para descargar el de DS.
+No hace falta BIOS. Hay dos emuladores y se cambian arriba a la derecha en Controles: melonDS (más fiel, por
+defecto) y DeSmuME (el de la 0.7). Cada uno guarda sus partidas aparte: las de uno no aparecen en el otro.
+Si un juego de DS cierra Minecraft, pon "DS rápida: No" en Controles (antes de abrir ningún juego de DS).
+ Pulsa "Bajar emuladores" otra vez para descargar el de DS.
+Si melonDS dice que una ROM está cifrada, ábrela con DeSmuME.
 Táctil: clic del ratón en la pantalla de abajo; con mando, stick derecho mueve el puntero y gatillo derecho toca
-(teclado: I J K L y Espacio). F7 o Select+L: pantallas encima/al lado. F9 o Select+R: qué ven los demás.
+(teclado: I J K L y Espacio). F7 o Select+L: pantallas encima / al lado / consola. F9 o Select+R: qué ven los demás.
+
+### Vista "Consola"
+Las dos pantallas dentro de una consola dibujada, que ilumina los botones que pulsas. Los demás ven lo de siempre.
+Para usar un marco tuyo, pon un PNG en gbamod/consola/consola.png. La primera vez se crea consola.txt al lado:
+escribe ahí el hueco de cada pantalla (x,y,ancho,alto, en píxeles de tu imagen) y vuelve a abrir el juego.
+
+## Carátulas y favoritos
+Las carátulas se bajan solas de thumbnails.libretro.com si el archivo se llama como en la colección
+(por ejemplo "Mario Kart DS (Europe).nds"; sin región se prueban las habituales). Para poner la tuya:
+gbamod/caratulas/<nombre del juego sin extensión>.png
+En la lista, ☆ marca un favorito y la pestaña "★ Favoritos" enseña solo esos.
 
 ## Guardado
 3 huecos de estado por juego, con su fecha; se eligen con clic, F6 o gatillo izquierdo. El hueco 1 es el estado que ya tenías.

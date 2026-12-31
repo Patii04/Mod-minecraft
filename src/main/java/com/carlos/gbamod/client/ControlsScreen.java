@@ -3,6 +3,7 @@ package com.carlos.gbamod.client;
 import com.carlos.gbamod.core.Action;
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
+import com.carlos.gbamod.core.GbaCore;
 import com.carlos.gbamod.core.PadArt;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphics;
@@ -49,8 +50,8 @@ public class ControlsScreen extends PadMenuScreen {
     @Override
     protected void init() {
         int x = width / 2 - 180;
-        add("Teclado", x, 24, 88, () -> { pad = false; waiting = null; rebuildWidgets(); }).active = pad;
-        add("Mando", x + 90, 24, 88, () -> {
+        add("Teclado", x, 24, 60, () -> { pad = false; waiting = null; rebuildWidgets(); }).active = pad;
+        add("Mando", x + 62, 24, 60, () -> {
             waiting = null;
             if (!Gamepad.nonStandard()) {
                 minecraft.setScreen(new PadScreen(this, machine));
@@ -59,10 +60,23 @@ public class ControlsScreen extends PadMenuScreen {
             pad = true; // mando raro: se configura con la lista
             rebuildWidgets();
         }).active = !pad;
-        add("Consola: " + (profile == null ? "Todas" : profile.label), x + 182, 24, 178, () -> {
+        add("Consola: " + (profile == null ? "Todas" : profile.label), x + 124, 24, 146, () -> {
             int next = profile == null ? 0 : profile.ordinal() + 1;
             profile = next < ConsoleType.values().length ? ConsoleType.values()[next] : null;
             waiting = null;
+            rebuildWidgets();
+        });
+
+        boolean fast = !"no".equals(bindings.option("ds.rapida", "si"));
+        add("DS rápida: " + (fast ? "Sí" : "No"), x + 272, 24, 88, () -> { // se aplica al reiniciar Minecraft
+            bindings.setOption("ds.rapida", fast ? "no" : "si");
+            rebuildWidgets();
+        });
+
+        // Cambiar de emulador de DS: cada uno guarda sus propias partidas
+        add("DS: " + (GbaCore.dsMelon ? "melonDS" : "DeSmuME"), x + 272, 4, 88, () -> {
+            bindings.setOption("ds.emulador", GbaCore.dsMelon ? "desmume" : "melonds");
+            GbaCore.dsMelon = !GbaCore.dsMelon;
             rebuildWidgets();
         });
 

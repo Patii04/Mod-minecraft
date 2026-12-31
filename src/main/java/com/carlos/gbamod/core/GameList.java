@@ -36,6 +36,17 @@ public final class GameList {
         }
     }
 
+    /** Marca o desmarca un favorito (un nombre de archivo por línea). */
+    public static void toggle(Path file, String game) {
+        List<String> list = recent(file);
+        if (!list.remove(game)) list.add(game);
+        try {
+            Files.write(file, list, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            // no se recordará: no pasa nada
+        }
+    }
+
     /** Hueco de guardado elegido para un juego (1 a 3). */
     public static int slot(Path saveDir, String game) {
         try {

@@ -6,6 +6,8 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +32,7 @@ public final class GbaCore implements AutoCloseable {
     private static final int ENV_GET_SYSTEM_DIRECTORY = 9;
     private static final int ENV_SET_PIXEL_FORMAT = 10;
     private static final int ENV_GET_VARIABLE = 15;
+    private static final int ENV_SET_VARIABLES = 16;
     private static final int ENV_GET_LOG_INTERFACE = 27;
     private static final int ENV_GET_SAVE_DIRECTORY = 31;
     private static final int FORMAT_XRGB8888 = 1;
@@ -43,7 +46,7 @@ public final class GbaCore implements AutoCloseable {
 
     private final Libretro lib;
     private final String corePath;
-    private final java.util.Set<String> seen = new java.util.HashSet<>();
+    private final boolean keep;
     private final Memory directory;
     private final Path saveFile;
     private final Path stateBase;
@@ -81,39 +84,44 @@ public final class GbaCore implements AutoCloseable {
         console = ConsoleType.of(rom);
         romPath = rom;
         saveFile = saveDir.resolve(saveName(rom) + ".sav");
-        stateBase = saveDir.resolve(saveName(rom) + ".state");
+        stateBase = saveDir.resolve(saveName(rom) + ".state"); // solo se usa su carpeta
 
         byte[] dir = saveDir.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8);
         directory = new Memory(dir.length + 1L);
         directory.write(0, dir, 0, dir.length);
         directory.setByte(dir.length, (byte) 0);
 
-        // Las ROM de DS son enormes: el emulador las lee del disco, sin copiarlas en memoria
-        boolean fromDisk = console == ConsoleType.DS;
-        byte[] bytes = fromDisk ? new byte[0] : Files.readAllBytes(rom);
-        if (!fromDisk && bytes.length == 0 || Files.size(rom) == 0) throw new IOException("La ROM está vacía");
-
         corePath = coreLibrary.toAbsolutePath().toString();
-        // El emulador de DS se cierra si se apaga y se vuelve a arrancar: se deja encendido
-        Libretro running = console == ConsoleType.DS ? KEPT.get(corePath) : null;
+        boolean melon = corePath.contains("melonds");
+        if (console == ConsoleType.DS) dsMelon = melon;
+        // DeSmuME se cierra si se apaga y se vuelve a arrancar: se deja encendido (melonDS, al revés)
+        keep = console == ConsoleType.DS && !melon;
+        Libretro running = keep ? KEPT.get(corePath) : null;
         lib = running != null ? running : Native.load(corePath, Libretro.class);
         lib.retro_set_environment(environment);
         if (running == null) lib.retro_init();
-        if (console == ConsoleType.DS) KEPT.put(corePath, lib);
+        if (keep) KEPT.put(corePath, lib);
         lib.retro_set_video_refresh(video);
         lib.retro_set_audio_sample(audioSample);
         lib.retro_set_audio_sample_batch(audioBatch);
         lib.retro_set_input_poll(inputPoll);
         lib.retro_set_input_state(inputState);
 
-        Memory romMemory = fromDisk ? null : new Memory(bytes.length);
-        if (!fromDisk) romMemory.write(0, bytes, 0, bytes.length);
+        // DeSmuME lee la ROM del disco; el resto la quiere en memoria
+        boolean fromDisk = keep;
+        long size = Files.size(rom);
+        if (size == 0) throw new IOException("El archivo de la ROM está vacío");
+        if (console == ConsoleType.DS && !keep && encrypted(rom)) {
+            lib.retro_deinit();
+            throw new IOException("Esta ROM está cifrada y melonDS no la abre: cambia a DeSmuME en Controles");
+        }
+        Memory romMemory = fromDisk ? null : load(rom, size);
         Libretro.GameInfo info = new Libretro.GameInfo();
         info.path = rom.toAbsolutePath().toString();
         info.data = romMemory;
-        info.size = new Libretro.SizeT(bytes.length);
+        info.size = new Libretro.SizeT(fromDisk ? 0 : size);
         if (!lib.retro_load_game(info)) {
-            if (console != ConsoleType.DS) lib.retro_deinit();
+            if (!keep) lib.retro_deinit();
             throw new IOException("El emulador no ha podido cargar la ROM");
         }
 
@@ -186,12 +194,18 @@ public final class GbaCore implements AutoCloseable {
 
     /** Archivo de un hueco. El 1 conserva el nombre antiguo; el 0 es el autoguardado al salir. */
     public static Path stateFile(Path saveDir, Path rom, int slot) {
-        String base = saveName(rom) + ".state";
+        return stateFile(saveDir, rom, slot, dsMelon);
+    }
+
+    private static Path stateFile(Path saveDir, Path rom, int slot, boolean melon) {
+        String emulator = melon && ConsoleType.of(rom) == ConsoleType.DS ? ".melon" : "";
+        String base = saveName(rom) + emulator + ".state";
         return saveDir.resolve(slot == 1 ? base : slot == 0 ? base + ".auto" : base + slot);
     }
 
     private Path stateFile(int slot) {
-        return stateFile(stateBase.getParent(), romPath, slot);
+        // El emulador con el que se abrió este juego, aunque luego se cambie en Controles
+        return stateFile(stateBase.getParent(), romPath, slot, corePath.contains("melonds"));
     }
 
     public boolean saveState(int slot) throws IOException {
@@ -223,7 +237,7 @@ public final class GbaCore implements AutoCloseable {
             flushSave();
         } finally {
             lib.retro_unload_game();
-            if (console != ConsoleType.DS) lib.retro_deinit();
+            if (!keep) lib.retro_deinit();
         }
     }
 
@@ -235,10 +249,11 @@ public final class GbaCore implements AutoCloseable {
             case ENV_GET_SYSTEM_DIRECTORY, ENV_GET_SAVE_DIRECTORY -> data.setPointer(0, directory);
             // Algunos núcleos se cierran de golpe si no hay dónde escribir el registro
             case ENV_GET_LOG_INTERFACE -> data.setPointer(0, CallbackReference.getFunctionPointer(LOG));
+            // Si no se acepta su lista de opciones, melonDS no llega a leer ninguna
+            case ENV_SET_VARIABLES -> { return corePath.contains("melonds"); }
             case ENV_GET_VARIABLE -> {
                 // struct retro_variable { const char *key; const char *value; }
                 String value = option(data.getPointer(0).getString(0));
-                System.out.println("opcion " + data.getPointer(0).getString(0) + " -> " + value);
                 if (value == null) return false;
                 data.setPointer(Native.POINTER_SIZE, options.computeIfAbsent(value, GbaCore::cString));
             }
@@ -252,13 +267,68 @@ public final class GbaCore implements AutoCloseable {
         return true;
     }
 
+    /** DS: se usa melonDS (true) o DeSmuME. Sus estados no son compatibles y van en archivos distintos. */
+    public static volatile boolean dsMelon = true;
+
+    /** DS: modo rápido del emulador. DeSmuME solo lo lee en el primer juego tras arrancar Minecraft. */
+    public static volatile boolean dsFast = true;
+
+    /** Copia el archivo a memoria nativa por trozos: las ROM de DS no caben bien en la de Java. */
+    private static Memory load(Path file, long size) throws IOException {
+        Memory memory = new Memory(size);
+        byte[] chunk = new byte[1 << 20];
+        try (InputStream in = Files.newInputStream(file)) {
+            long offset = 0;
+            for (int read; offset < size && (read = in.read(chunk)) > 0; offset += read) {
+                memory.write(offset, chunk, 0, (int) Math.min(read, size - offset));
+            }
+        }
+        return memory;
+    }
+
+    /**
+     * Un juego comercial de DS sin descifrar empieza de otra forma; melonDS sin BIOS no puede con él.
+     * Es la misma comprobación que hace melonDS.
+     */
+    static boolean encrypted(Path rom) throws IOException {
+        try (RandomAccessFile in = new RandomAccessFile(rom.toFile(), "r")) {
+            if (in.length() < 0x200) return false;
+            byte[] code = new byte[4];
+            in.seek(0x0C);
+            in.readFully(code);
+            in.seek(0x20);
+            long arm9 = Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+            boolean homebrew = arm9 < 0x4000 || Arrays.equals(code, "####".getBytes(StandardCharsets.US_ASCII));
+            if (homebrew || arm9 + 0x14 > in.length()) return false;
+            in.seek(arm9);
+            int first = in.readInt();
+            in.seek(arm9 + 0x10);
+            int marker = 0xFFDEFFE7; // E7FFDEFF leído al revés
+            return first != marker || in.readInt() == marker;
+        }
+    }
+
     private static String option(String key) {
         return switch (key) {
-            // El modo rápido (JIT) del emulador de DS cierra Java al abrir un segundo juego
-            case "desmume_cpu_mode" -> "interpreter";
+            // El modo rápido va casi 3 veces más deprisa; se puede quitar en Controles
+            case "desmume_cpu_mode" -> dsFast ? "jit" : "interpreter";
             case "desmume_pointer_type" -> "touch";
+            case "desmume_num_cores" -> "4";
             case "desmume_pointer_mouse" -> "enabled";
             case "desmume_firmware_language" -> "Spanish";
+            case "melonds_jit_enable" -> dsFast ? "enabled" : "disabled";
+            // Este atajo del modo rápido atrapa fallos de memoria y puede chocar con Java
+            case "melonds_jit_fast_memory" -> "disabled";
+            case "melonds_render_mode" -> "software";
+            // Sin tarjetas SD simuladas, que crearían archivos grandes en las partidas
+            case "melonds_homebrew_sdcard", "melonds_dsi_sdcard" -> "disabled";
+            case "melonds_touch_mode" -> "touch";
+            // El cursor ya lo dibuja el mod
+            case "melonds_show_cursor" -> "disabled";
+            // Sin BIOS: la que trae el emulador, y directo al juego
+            case "melonds_sysfile_mode" -> "builtin";
+            case "melonds_boot_mode" -> "direct";
+            case "melonds_firmware_language" -> "es";
             default -> null;
         };
     }
@@ -308,7 +378,6 @@ public final class GbaCore implements AutoCloseable {
 
     private short input(int port, int device, int index, int id) {
         if (port != 0) return 0;
-        if (console == ConsoleType.DS && seen.add(device + "/" + index + "/" + id)) System.out.println("pide " + device + "/" + index + "/" + id);
         if (device == 1) { // mando digital
             return (short) (id >= 0 && id < 16 ? (buttons >> id) & 1 : 0);
         }

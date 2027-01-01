@@ -10,7 +10,10 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
@@ -30,7 +33,10 @@ public class GbaMod {
 
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
     public static final DeferredBlock<ArcadeBlock> ARCADE = BLOCKS.register("arcade",
-            () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL).noOcclusion()));
+            () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL).noOcclusion()
+                    // La pantalla encendida alumbra un poco
+                    .lightLevel(state -> state.getValue(ArcadeBlock.LIT)
+                            && state.getValue(ArcadeBlock.HALF) == DoubleBlockHalf.UPPER ? 9 : 0)));
     public static final DeferredItem<BlockItem> ARCADE_ITEM = ITEMS.registerSimpleBlockItem(ARCADE);
 
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
@@ -39,11 +45,13 @@ public class GbaMod {
             ENTITIES.register("arcade",
                     () -> BlockEntityType.Builder.of(ArcadeBlockEntity::new, ARCADE.get()).build(null));
 
-    public GbaMod(IEventBus modBus) {
+    public GbaMod(IEventBus modBus, ModContainer container) {
+        container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
         ENTITIES.register(modBus);
         modBus.addListener(Network::register);
         NeoForge.EVENT_BUS.addListener(ArcadeSessions::onTick);
         NeoForge.EVENT_BUS.addListener(ArcadeSessions::onLogout);
+        NeoForge.EVENT_BUS.addListener(ArcadeSessions::onStopping);
         NeoForge.EVENT_BUS.addListener(ArcadeSessions::onStopped);
         if (FMLEnvironment.dist.isClient()) {
             ClientSetup.init(modBus);

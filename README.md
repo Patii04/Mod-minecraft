@@ -21,25 +21,24 @@ Objeto "Game Boy Advance" que abre una pantalla donde jugar, usando el núcleo m
 ## Controles
 Se cambian en la lista de juegos, botón "Controles y volumen" (teclado y mando, para todas las consolas o una).
 Por defecto: X = A, Z = B, V = X, C = Y, A = L, S = R, Intro = Start, Borrar = Select, Tab = rápido,
-F5/F8 = guardar/cargar, F6 = cambiar de hueco, Esc = volver a la lista. Mando: botones por posición, gatillo derecho = rápido,
-L3/R3 = guardar/cargar, gatillo izquierdo = cambiar de hueco, Select+Start 1 s = volver a la lista.
+F5/F8 = guardar/cargar, F6 = cambiar de hueco, Esc = menú de pausa. Mando: botones por posición, gatillo derecho = rápido,
+L3/R3 = guardar/cargar, gatillo izquierdo = cambiar de hueco, Select+Start 1 s = menú de pausa.
 
 El botón "Mando" abre un dibujo del mando: pincha un botón para cambiarlo. Para volver con el mando, mantén B (Círculo en DualSense).
 Los menús se manejan con cruceta o stick; en la lista, LB/RB pasan de página.
 
 ## Nintendo DS
-No hace falta BIOS. Hay dos emuladores y se cambian arriba a la derecha en Controles: DeSmuME (por defecto) y
-melonDS (en pruebas: en algún PC con Windows cierra Minecraft). Cada uno guarda sus partidas aparte: las de uno no aparecen en el otro.
-Si un juego de DS cierra Minecraft, pon "DS rápida: No" en Controles (antes de abrir ningún juego de DS).
- Pulsa "Bajar emuladores" otra vez para descargar el de DS.
-Si melonDS dice que una ROM está cifrada, ábrela con DeSmuME.
+No hace falta BIOS. El emulador es DeSmuME. Si un juego de DS cierra Minecraft, pon "DS rápida: No" en Controles
+(antes de abrir ningún juego de DS).
 Táctil: clic del ratón en la pantalla de abajo; con mando, stick derecho mueve el puntero y gatillo derecho toca
 (teclado: I J K L y Espacio). F7 o Select+L: pantallas encima / al lado / consola. F9 o Select+R: qué ven los demás.
 
 ### Vista "Consola"
 Las dos pantallas dentro de una consola dibujada, que ilumina los botones que pulsas. Los demás ven lo de siempre.
-Para usar un marco tuyo, pon un PNG en gbamod/consola/consola.png. La primera vez se crea consola.txt al lado:
-escribe ahí el hueco de cada pantalla (x,y,ancho,alto, en píxeles de tu imagen) y vuelve a abrir el juego.
+Marcos propios: en la lista de juegos pulsa "Marcos DS" > "Abrir carpeta", deja ahí tus imágenes (PNG o JPG,
+en gbamod/consola), pulsa "Actualizar" y elige una. Luego abre un juego de DS en vista Consola y pulsa "Ajustar
+marco": cuatro clics, dos esquinas por pantalla. Cada imagen guarda sus huecos en un .txt con su nombre.
+"Cambiar marco" los va alternando durante la partida. Los botones solo se iluminan en el marco del mod.
 
 ## Carátulas y favoritos
 Las carátulas se bajan solas de thumbnails.libretro.com si el archivo se llama como en la colección
@@ -57,3 +56,14 @@ Límites en config/gbamod-common.toml.
 
 ## Pendiente
 Segundo jugador.
+
+## Pausa y autoguardado
+
+Esc (o el botón de salir del mando, o Select + Start un segundo) abre el menú: continuar, guardar, cargar, hueco,
+volumen, vista y salir. Cada 3 minutos se guarda solo en el hueco de "Continuar". Si el juego se cerró de golpe y
+la partida del propio juego es más nueva que ese autoguardado, se respeta la partida.
+
+## La máquina arcade
+
+Mide 2,5 bloques: ocupa dos y la marquesina sobresale medio por arriba, así que deja libre el tercer bloque.
+En la marquesina sale la carátula del juego en marcha. Todos los jugadores necesitan la misma versión del mod.

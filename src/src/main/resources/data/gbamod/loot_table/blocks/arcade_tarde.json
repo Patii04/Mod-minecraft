@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"gbamod:arcade_tarde"}],"conditions":[{"condition":"minecraft:block_state_property","block":"gbamod:arcade_tarde","properties":{"half":"lower"}},{"condition":"minecraft:survives_explosion"}]}]}

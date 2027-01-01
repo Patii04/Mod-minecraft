@@ -7,7 +7,6 @@ import com.sun.jna.Pointer;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,7 +31,6 @@ public final class GbaCore implements AutoCloseable {
     private static final int ENV_GET_SYSTEM_DIRECTORY = 9;
     private static final int ENV_SET_PIXEL_FORMAT = 10;
     private static final int ENV_GET_VARIABLE = 15;
-    private static final int ENV_SET_VARIABLES = 16;
     private static final int ENV_GET_LOG_INTERFACE = 27;
     private static final int ENV_GET_SAVE_DIRECTORY = 31;
     private static final int FORMAT_XRGB8888 = 1;
@@ -56,6 +54,8 @@ public final class GbaCore implements AutoCloseable {
 
     /** Último fotograma en formato ABGR (el que usa NativeImage). */
     private int[] frame = new int[0];
+    private int[] intLine = new int[0];
+    private short[] shortLine = new short[0];
     private int width, height;
     private float aspect;
     private short[] audio = new short[8192];
@@ -94,10 +94,8 @@ public final class GbaCore implements AutoCloseable {
         directory.setByte(dir.length, (byte) 0);
 
         corePath = coreLibrary.toAbsolutePath().toString();
-        boolean melon = corePath.contains("melonds");
-        if (console == ConsoleType.DS) dsMelon = melon;
-        // DeSmuME se cierra si se apaga y se vuelve a arrancar: se deja encendido (melonDS, al revés)
-        keep = console == ConsoleType.DS && !melon;
+        // DeSmuME se cierra si se apaga y se vuelve a arrancar: se deja encendido
+        keep = console == ConsoleType.DS;
         Libretro running = keep ? KEPT.get(corePath) : null;
         lib = running != null ? running : Native.load(corePath, Libretro.class);
         if (running != null) pixelFormat = KEPT_FORMAT.getOrDefault(corePath, 0);
@@ -114,10 +112,6 @@ public final class GbaCore implements AutoCloseable {
         boolean fromDisk = keep;
         long size = Files.size(rom);
         if (size == 0) throw new IOException("El archivo de la ROM está vacío");
-        if (console == ConsoleType.DS && !keep && encrypted(rom)) {
-            lib.retro_deinit();
-            throw new IOException("Esta ROM está cifrada y melonDS no la abre: cambia a DeSmuME en Controles");
-        }
         Memory romMemory = fromDisk ? null : load(rom, size);
         Libretro.GameInfo info = new Libretro.GameInfo();
         info.path = rom.toAbsolutePath().toString();
@@ -197,18 +191,18 @@ public final class GbaCore implements AutoCloseable {
 
     /** Archivo de un hueco. El 1 conserva el nombre antiguo; el 0 es el autoguardado al salir. */
     public static Path stateFile(Path saveDir, Path rom, int slot) {
-        return stateFile(saveDir, rom, slot, dsMelon);
-    }
-
-    private static Path stateFile(Path saveDir, Path rom, int slot, boolean melon) {
-        String emulator = melon && ConsoleType.of(rom) == ConsoleType.DS ? ".melon" : "";
-        String base = saveName(rom) + emulator + ".state";
+        String base = saveName(rom) + ".state";
         return saveDir.resolve(slot == 1 ? base : slot == 0 ? base + ".auto" : base + slot);
     }
 
     private Path stateFile(int slot) {
-        // El emulador con el que se abrió este juego, aunque luego se cambie en Controles
-        return stateFile(stateBase.getParent(), romPath, slot, corePath.contains("melonds"));
+        return stateFile(stateBase.getParent(), romPath, slot);
+    }
+
+    /** La partida del propio juego se guardó después que ese estado (p. ej. tras un cierre inesperado). */
+    public boolean newerSave(Path state) throws IOException {
+        return Files.exists(saveFile) && Files.exists(state) && Files.getLastModifiedTime(saveFile).toMillis()
+                > Files.getLastModifiedTime(state).toMillis() + 10_000;
     }
 
     public boolean saveState(int slot) throws IOException {
@@ -252,8 +246,6 @@ public final class GbaCore implements AutoCloseable {
             case ENV_GET_SYSTEM_DIRECTORY, ENV_GET_SAVE_DIRECTORY -> data.setPointer(0, directory);
             // Algunos núcleos se cierran de golpe si no hay dónde escribir el registro
             case ENV_GET_LOG_INTERFACE -> data.setPointer(0, CallbackReference.getFunctionPointer(LOG));
-            // Si no se acepta su lista de opciones, melonDS no llega a leer ninguna
-            case ENV_SET_VARIABLES -> { return corePath.contains("melonds"); }
             case ENV_GET_VARIABLE -> {
                 // struct retro_variable { const char *key; const char *value; }
                 String value = option(data.getPointer(0).getString(0));
@@ -271,9 +263,6 @@ public final class GbaCore implements AutoCloseable {
         return true;
     }
 
-    /** DS: se usa melonDS (true) o DeSmuME. Sus estados no son compatibles y van en archivos distintos. */
-    public static volatile boolean dsMelon = false;
-
     /** DS: modo rápido del emulador. DeSmuME solo lo lee en el primer juego tras arrancar Minecraft. */
     public static volatile boolean dsFast = true;
 
@@ -290,28 +279,6 @@ public final class GbaCore implements AutoCloseable {
         return memory;
     }
 
-    /**
-     * Un juego comercial de DS sin descifrar empieza de otra forma; melonDS sin BIOS no puede con él.
-     * Es la misma comprobación que hace melonDS.
-     */
-    static boolean encrypted(Path rom) throws IOException {
-        try (RandomAccessFile in = new RandomAccessFile(rom.toFile(), "r")) {
-            if (in.length() < 0x200) return false;
-            byte[] code = new byte[4];
-            in.seek(0x0C);
-            in.readFully(code);
-            in.seek(0x20);
-            long arm9 = Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
-            boolean homebrew = arm9 < 0x4000 || Arrays.equals(code, "####".getBytes(StandardCharsets.US_ASCII));
-            if (homebrew || arm9 + 0x14 > in.length()) return false;
-            in.seek(arm9);
-            int first = in.readInt();
-            in.seek(arm9 + 0x10);
-            int marker = 0xFFDEFFE7; // E7FFDEFF leído al revés
-            return first != marker || in.readInt() == marker;
-        }
-    }
-
     private static String option(String key) {
         return switch (key) {
             // El modo rápido va casi 3 veces más deprisa; se puede quitar en Controles
@@ -320,22 +287,6 @@ public final class GbaCore implements AutoCloseable {
             case "desmume_num_cores" -> "4";
             case "desmume_pointer_mouse" -> "enabled";
             case "desmume_firmware_language" -> "Spanish";
-            // Sin modo rápido: es el sospechoso del cierre en Windows
-            case "melonds_jit_enable" -> "disabled";
-            // Este atajo del modo rápido atrapa fallos de memoria y puede chocar con Java
-            case "melonds_jit_fast_memory" -> "disabled";
-            // El mod no usa la red del emulador, que en Windows toca controladores del sistema
-            case "melonds_network_mode" -> "disabled";
-            case "melonds_render_mode" -> "software";
-            // Sin tarjetas SD simuladas, que crearían archivos grandes en las partidas
-            case "melonds_homebrew_sdcard", "melonds_dsi_sdcard" -> "disabled";
-            case "melonds_touch_mode" -> "touch";
-            // El cursor ya lo dibuja el mod
-            case "melonds_show_cursor" -> "disabled";
-            // Sin BIOS: la que trae el emulador, y directo al juego
-            case "melonds_sysfile_mode" -> "builtin";
-            case "melonds_boot_mode" -> "direct";
-            case "melonds_firmware_language" -> "es";
             default -> null;
         };
     }
@@ -349,6 +300,10 @@ public final class GbaCore implements AutoCloseable {
     }
 
     private void video(Pointer data, int w, int h, Libretro.SizeT pitch) {
+        if (intLine.length < w) {
+            intLine = new int[w];
+            shortLine = new short[w];
+        }
         if (data == null || w <= 0 || h <= 0) return; // fotograma repetido
         if (w != width || h != height) {
             width = w;
@@ -358,15 +313,15 @@ public final class GbaCore implements AutoCloseable {
         for (int y = 0; y < h; y++) {
             long row = y * pitch.longValue();
             if (pixelFormat == FORMAT_XRGB8888) {
-                int[] line = data.getIntArray(row, w);
+                data.read(row, intLine, 0, w);
                 for (int x = 0; x < w; x++) {
-                    int c = line[x];
+                    int c = intLine[x];
                     frame[y * w + x] = abgr((c >> 16) & 255, (c >> 8) & 255, c & 255);
                 }
             } else {
-                short[] line = data.getShortArray(row, w);
+                data.read(row, shortLine, 0, w);
                 for (int x = 0; x < w; x++) {
-                    int c = line[x] & 0xFFFF;
+                    int c = shortLine[x] & 0xFFFF;
                     int r, g, b = c & 31;
                     if (pixelFormat == FORMAT_RGB565) {
                         r = c >> 11;

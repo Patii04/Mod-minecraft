@@ -3,7 +3,6 @@ package com.carlos.gbamod.client;
 import com.carlos.gbamod.core.Action;
 import com.carlos.gbamod.core.Bindings;
 import com.carlos.gbamod.core.ConsoleType;
-import com.carlos.gbamod.core.GbaCore;
 import com.carlos.gbamod.core.PadArt;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,8 +12,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,6 +28,7 @@ public class ControlsScreen extends PadMenuScreen {
     private Action waiting;
     private Set<Integer> before = new HashSet<>();
     private final Set<Integer> keys = new LinkedHashSet<>();
+    private final Map<Action, Button> shown = new EnumMap<>(Action.class);
 
     ControlsScreen(Screen parent, BlockPos machine) {
         super(Component.literal("Controles"), machine);
@@ -73,14 +75,8 @@ public class ControlsScreen extends PadMenuScreen {
             rebuildWidgets();
         });
 
-        // Cambiar de emulador de DS: cada uno guarda sus propias partidas
-        add("DS: " + (GbaCore.dsMelon ? "melonDS" : "DeSmuME"), x + 272, 4, 88, () -> {
-            bindings.setOption("ds.motor", GbaCore.dsMelon ? "desmume" : "melonds");
-            GbaCore.dsMelon = !GbaCore.dsMelon;
-            rebuildWidgets();
-        });
-
         Action[] actions = Action.values();
+        shown.clear();
         for (int i = 0; i < actions.length; i++) {
             Action action = actions[i];
             String value = action == waiting ? "..." : codeName(bindings.get(action, profile, pad));
@@ -91,6 +87,7 @@ public class ControlsScreen extends PadMenuScreen {
                 rebuildWidgets();
             });
             button.active = pad || action != Action.EXIT;
+            shown.put(action, button);
         }
 
         int bottom = height - 22;
@@ -151,6 +148,14 @@ public class ControlsScreen extends PadMenuScreen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
+        // En azul lo que se está pulsando ahora, para probar que todo responde
+        Set<Integer> down = pad ? Gamepad.pressed() : keys;
+        shown.forEach((action, button) -> {
+            if (!down.contains(bindings.get(action, profile, pad))) return;
+            graphics.fill(button.getX(), button.getY(), button.getX() + button.getWidth(),
+                    button.getY() + button.getHeight(), 0x8035A7FF);
+            graphics.renderOutline(button.getX(), button.getY(), button.getWidth(), button.getHeight(), 0xFF35A7FF);
+        });
         String now = (pad ? Gamepad.pressed() : keys).stream().map(this::codeName).collect(Collectors.joining(", "));
         graphics.drawCenteredString(font, "Pulsando: " + (now.isEmpty() ? "-" : now), width / 2, height - 36, 0xFFFF55);
         graphics.drawCenteredString(font, bindings.volume() + "%", width / 2 + 25, height - 17, 0xFFFFFF);

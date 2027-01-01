@@ -25,7 +25,7 @@ public final class PadArt {
 
     public record Image(int[] pixels, List<Spot> spots) { }
 
-    private static final int OUTLINE = 0xFF0C0C10, LIT = 0xFFFFE14D, LIT_DARK = 0xFFC7A21C;
+    private static final int OUTLINE = 0xFF0C0C10, LIT = 0xFF3DA5FF, LIT_DARK = 0xFF1F6FC2;
     private static final double[][] BODY = {{70, 23.5}, {132, 23.5}, {160, 29.5}, {179, 44}, {188, 75},
             {198, 125}, {197, 135}, {189, 139}, {169, 137}, {146, 103}, {55, 103}, {31, 137}, {13, 139},
             {4.5, 127}, {11, 78}, {22, 44}, {42, 29.5}};

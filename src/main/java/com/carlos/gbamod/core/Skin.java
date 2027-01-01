@@ -42,6 +42,26 @@ public final class Skin {
         return new Screens(area(values.getProperty("arriba"), top), area(values.getProperty("abajo"), bottom));
     }
 
+    /** Guarda los huecos que ha marcado el jugador. */
+    public static void write(Path file, Screens screens) {
+        try {
+            Files.writeString(file, "# Hueco de cada pantalla en tu imagen: x,y,ancho,alto (en pixeles)\n"
+                    + "arriba=" + text(screens.top()) + "\nabajo=" + text(screens.bottom()) + "\n");
+        } catch (IOException e) {
+            // no se recordará para la próxima vez
+        }
+    }
+
+    /** Huecos a partir de cuatro puntos: dos esquinas opuestas de cada pantalla. */
+    public static Screens fromCorners(float[] p) {
+        return new Screens(corners(p, 0), corners(p, 4));
+    }
+
+    private static Area corners(float[] p, int i) {
+        return new Area(Math.min(p[i], p[i + 2]), Math.min(p[i + 1], p[i + 3]),
+                Math.max(1, Math.abs(p[i + 2] - p[i])), Math.max(1, Math.abs(p[i + 3] - p[i + 1])));
+    }
+
     private static String text(Area a) {
         return Math.round(a.x) + "," + Math.round(a.y) + "," + Math.round(a.w) + "," + Math.round(a.h);
     }

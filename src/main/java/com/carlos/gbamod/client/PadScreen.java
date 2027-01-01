@@ -26,6 +26,19 @@ class PadScreen extends PadMenuScreen {
     private Set<Integer> drawnPressed;
     private PadArt.Style drawnStyle;
     private int left, top;
+    private final Set<Integer> keys = new HashSet<>();
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        keys.add(keyCode);
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        keys.remove(keyCode);
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
 
     PadScreen(Screen parent, BlockPos machine) {
         super(Component.literal("Controles del mando"), machine);
@@ -122,7 +135,14 @@ class PadScreen extends PadMenuScreen {
     }
 
     private void updateArt() {
-        Set<Integer> pressed = minecraft.isWindowActive() ? Gamepad.pressed() : new HashSet<>();
+        Set<Integer> pressed = new HashSet<>(minecraft.isWindowActive() ? Gamepad.pressed() : Set.of());
+        // Probar también el teclado: se ilumina el botón del mando que hace lo mismo
+        for (Action action : Action.values()) {
+            if (keys.contains(bindings.get(action, profile, false))) {
+                int code = bindings.get(action, profile, true);
+                if (code >= 0) pressed.add(code);
+            }
+        }
         PadArt.Style style = Gamepad.style();
         if (art.id() != null && style == drawnStyle && pressed.equals(drawnPressed)) return;
         drawnStyle = style;

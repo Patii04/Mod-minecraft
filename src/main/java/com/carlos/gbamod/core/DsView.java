@@ -23,13 +23,20 @@ public final class DsView {
 
     /** source mide 256x384. */
     public static Picture show(int[] source, Share what, Layout layout) {
+        return show(source, what, layout, null);
+    }
+
+    /** Igual, pero aprovechando la memoria de la vez anterior (60 veces por segundo se nota). */
+    public static Picture show(int[] source, Share what, Layout layout, int[] reuse) {
         int screen = WIDTH * HEIGHT;
         if (what != Share.BOTH) {
             int from = what == Share.TOP ? 0 : screen;
-            return new Picture(WIDTH, HEIGHT, java.util.Arrays.copyOfRange(source, from, from + screen));
+            int[] one = reuse != null && reuse.length == screen ? reuse : new int[screen];
+            System.arraycopy(source, from, one, 0, screen);
+            return new Picture(WIDTH, HEIGHT, one);
         }
         if (layout != Layout.SIDE) return new Picture(WIDTH, HEIGHT * 2, source);
-        int[] out = new int[screen * 2];
+        int[] out = reuse != null && reuse.length == screen * 2 && reuse != source ? reuse : new int[screen * 2];
         for (int y = 0; y < HEIGHT; y++) {
             System.arraycopy(source, y * WIDTH, out, y * WIDTH * 2, WIDTH);
             System.arraycopy(source, screen + y * WIDTH, out, y * WIDTH * 2 + WIDTH, WIDTH);

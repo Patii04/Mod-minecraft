@@ -13,6 +13,12 @@ public final class EmulatorThread extends Thread {
     public record Frame(int width, int height, float aspect, int[] pixels) { }
     private static final int OUTPUT_RATE = 48_000;
     private Frame latest;
+    /** El fotograma que tiene la pantalla y tres copias que se van turnando, para no reservar memoria sin parar. */
+    private int[] held;
+    private final int[][] pool = new int[3][];
+    /** Para el registro: veces que se ha quedado sin sonido y fotogramas que han llegado tarde. */
+    private int underruns, lateFrames, droppedSound;
+    private long worstLate;
 
     private volatile boolean running = true;
     private volatile int buttons;
@@ -20,6 +26,10 @@ public final class EmulatorThread extends Thread {
     private volatile float volume = 1f;
     private volatile boolean saveRequested, loadRequested;
     private volatile String message = "";
+    private volatile long messageAt;
+    private volatile boolean paused;
+    /** Cada cuánto se guarda solo en el hueco de "Continuar". */
+    static final long AUTOSAVE_SECONDS = 180;
     private volatile String error;
 
     public EmulatorThread(Path core, Path rom, Path saves) {
@@ -29,6 +39,7 @@ public final class EmulatorThread extends Thread {
         this.rom = rom;
         this.saves = saves;
         setDaemon(true);
+        setPriority(Thread.NORM_PRIORITY + 2); // que los mods que generan mundo no le quiten el turno
     }
 
     private final short[] tap = new short[AudioPlayer.RATE / 2];
@@ -57,8 +68,16 @@ public final class EmulatorThread extends Thread {
 
     public void setSlot(int value) {
         slot = value;
-        message = "Hueco " + value + " de 3 elegido";
+        say("Hueco " + value + " de 3 elegido");
     }
+
+    private void say(String text) {
+        messageAt = System.currentTimeMillis();
+        message = text;
+    }
+
+    /** Con el juego en pausa se puede seguir guardando y cargando. */
+    public void setPaused(boolean on) { paused = on; }
 
     private volatile int touchX, touchY;
     private volatile boolean touching, resume;
@@ -74,13 +93,15 @@ public final class EmulatorThread extends Thread {
 
     public void requestSaveState() { saveRequested = true; }
     public void requestLoadState() { loadRequested = true; }
-    public String message() { return message; }
+    /** El último aviso, durante unos segundos. */
+    public String message() { return System.currentTimeMillis() - messageAt < 4000 ? message : ""; }
     public String error() { return error; }
 
     /** Devuelve el fotograma más reciente, o null si no hay uno nuevo. */
     public synchronized Frame pollFrame() {
         Frame frame = latest;
         latest = null;
+        if (frame != null) held = frame.pixels();
         return frame;
     }
 
@@ -107,10 +128,13 @@ public final class EmulatorThread extends Thread {
             byte[] silence = new byte[line == null ? 0 : line.getBufferSize() / 2 & ~3];
             if (line != null) line.write(silence, 0, silence.length);
             long frames = 0;
+            long sinceSave = 0, autosaveEvery = (long) (gba.fps() * AUTOSAVE_SECONDS);
+            boolean wasPaused = false;
             Path auto = GbaCore.stateFile(saves, rom, 0);
             if (resume) {
                 gba.runFrame(0); // algunos emuladores no cargan antes del primer fotograma
-                if (gba.loadState(0)) message = "Sigues donde lo dejaste";
+                if (gba.newerSave(auto)) say("Hay una partida guardada más nueva: se usa esa");
+                else if (gba.loadState(0)) say("Sigues donde lo dejaste");
             }
             // Se vuelve a crear al salir bien; así nunca se carga uno atrasado
             Files.deleteIfExists(auto);
@@ -118,11 +142,24 @@ public final class EmulatorThread extends Thread {
             while (running) {
                 if (saveRequested) {
                     saveRequested = false;
-                    message = gba.saveState(slot) ? "Estado guardado en el hueco " + slot : "No se pudo guardar el estado";
+                    say(gba.saveState(slot) ? "Estado guardado en el hueco " + slot : "No se pudo guardar el estado");
                 }
                 if (loadRequested) {
                     loadRequested = false;
-                    message = gba.loadState(slot) ? "Cargado el hueco " + slot : "El hueco " + slot + " está vacío";
+                    say(gba.loadState(slot) ? "Cargado el hueco " + slot : "El hueco " + slot + " está vacío");
+                }
+
+                if (paused) {
+                    wasPaused = true;
+                    Thread.sleep(10);
+                    continue;
+                }
+                if (wasPaused) { // volver sin contar la pausa como un corte ni un retraso
+                    wasPaused = false;
+                    next = System.nanoTime();
+                    if (line != null && line.available() == line.getBufferSize()) {
+                        line.write(silence, 0, silence.length);
+                    }
                 }
 
                 boolean fast = fastForward;
@@ -130,10 +167,7 @@ public final class EmulatorThread extends Thread {
                 gba.setTouch(touchX, touchY, touching);
                 for (int i = 0; i < repeat; i++) gba.runFrame(buttons);
                 if (gba.width() > 0) {
-                    Frame frame = new Frame(gba.width(), gba.height(), gba.aspect(), gba.frame().clone());
-                    synchronized (this) {
-                        latest = frame;
-                    }
+                    publish(gba.width(), gba.height(), gba.aspect(), gba.frame());
                 }
 
                 // El ritmo lo marca el reloj, así los fotogramas salen espaciados por igual
@@ -141,9 +175,13 @@ public final class EmulatorThread extends Thread {
                 if (line != null && !fast) {
                     int capacity = line.getBufferSize();
                     int filled = capacity - line.available();
-                    if (filled == 0) line.write(silence, 0, silence.length / 2 & ~3); // se vació: recargar
+                    if (filled == 0) { // se vació: recargar
+                        underruns++;
+                        line.write(silence, 0, silence.length / 2 & ~3);
+                    }
                     int count = speakers.convert(gba.audio(), gba.audioLength(), volume, bytes);
-                    line.write(bytes, 0, Math.min(count, line.available() & ~3));
+                    int written = line.write(bytes, 0, Math.min(count, line.available() & ~3));
+                    if (written < count) droppedSound++;
                     step = Pacer.step(nominal, filled, capacity);
                 }
                 if (tapEnabled && !fast) {
@@ -158,16 +196,29 @@ public final class EmulatorThread extends Thread {
                 }
 
                 if (++frames % 300 == 0) gba.flushSave(); // cada 5 s aprox.
+                if (++sinceSave >= autosaveEvery) {
+                    sinceSave = 0;
+                    long before = System.nanoTime();
+                    if (gba.saveState(0)) say("Autoguardado");
+                    System.out.println("[gbamod] autoguardado en " + (System.nanoTime() - before) / 1_000_000 + " ms");
+                }
 
                 next += step;
                 long wait = next - System.nanoTime();
                 if (wait > 0) {
                     Thread.sleep(wait / 1_000_000, (int) (wait % 1_000_000));
-                } else if (wait < -100_000_000L) {
-                    next = System.nanoTime(); // vamos muy tarde: no intentar recuperar
+                } else {
+                    if (wait < -8_000_000L) {
+                        lateFrames++;
+                        worstLate = Math.max(worstLate, -wait);
+                    }
+                    if (wait < -100_000_000L) next = System.nanoTime(); // vamos muy tarde: no intentar recuperar
                 }
             }
             gba.saveState(0); // para el botón "Continuar"
+            System.out.println("[gbamod] sesion de " + frames + " fotogramas: " + underruns + " cortes de sonido, "
+                    + lateFrames + " fotogramas tarde (el peor, " + worstLate / 1_000_000 + " ms), "
+                    + droppedSound + " recortes por bufer lleno");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception | UnsatisfiedLinkError e) {
@@ -177,11 +228,20 @@ public final class EmulatorThread extends Thread {
         }
     }
 
+    private synchronized void publish(int width, int height, float aspect, int[] source) {
+        int[] busy = latest == null ? null : latest.pixels();
+        int i = 0;
+        while (pool[i] != null && (pool[i] == held || pool[i] == busy)) i++;
+        if (pool[i] == null || pool[i].length != source.length) pool[i] = new int[source.length];
+        System.arraycopy(source, 0, pool[i], 0, source.length);
+        latest = new Frame(width, height, aspect, pool[i]);
+    }
+
     private static SourceDataLine openAudio(float rate) {
         try {
             AudioFormat format = new AudioFormat(rate, 16, 2, true, false);
             SourceDataLine line = AudioSystem.getSourceDataLine(format);
-            line.open(format, (int) (rate / 5) * 4); // búfer de 200 ms, margen contra los chasquidos
+            line.open(format, (int) (rate * 0.28f) * 4); // búfer de 280 ms, margen contra los chasquidos
             line.start();
             return line;
         } catch (Exception e) {

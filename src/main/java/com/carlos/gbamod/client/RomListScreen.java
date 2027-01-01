@@ -116,8 +116,9 @@ public class RomListScreen extends PadMenuScreen {
         previous = add("< Anterior", x, height - 74, 80, () -> turn(-1));
         next = add("Siguiente >", x + 170, height - 74, 80, () -> turn(1));
 
-        add("Abrir carpeta", x, height - 50, 123, () -> Util.getPlatform().openUri(GbaClient.root().toUri()));
-        add("Actualizar", x + 127, height - 50, 123, () -> rebuildWidgets());
+        add("Abrir carpeta", x, height - 50, 82, () -> Util.getPlatform().openUri(GbaClient.root().toUri()));
+        add("Actualizar", x + 84, height - 50, 82, () -> rebuildWidgets());
+        add("Marcos DS", x + 168, height - 50, 82, () -> minecraft.setScreen(new FrameScreen(this, machine)));
         boolean canDownload = !missingCores().isEmpty() && Platform.isWindows() && Platform.is64Bit();
         add("Controles y volumen", x, height - 26, canDownload ? 123 : 250,
                 () -> minecraft.setScreen(new ControlsScreen(this, machine)));

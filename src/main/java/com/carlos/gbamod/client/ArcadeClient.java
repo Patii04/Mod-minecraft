@@ -17,6 +17,8 @@ import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Lado cliente de las máquinas: la que uso yo y las pantallas que veo. */
 public final class ArcadeClient {
@@ -32,6 +34,13 @@ public final class ArcadeClient {
     private static BlockPos using;
     private static FrameCodec.Encoder encoder;
     private static long lastSent;
+    private static final ExecutorService ENCODING = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Imagen gbamod");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static volatile boolean encoding;
+    private static int[] outgoing = new int[0];
     private static int interval = 50;
     private static final Map<BlockPos, String> NAMES = new HashMap<>();
     private static final Map<BlockPos, String> TITLES = new HashMap<>();
@@ -80,7 +89,7 @@ public final class ArcadeClient {
     /** Mi máquina ha cambiado de juego ("" = en la lista). */
     static void title(BlockPos pos, String title) {
         if (!pos.equals(using)) return;
-        String cut = title.length() > 40 ? title.substring(0, 40) : title;
+        String cut = title.length() > 120 ? title.substring(0, 120) : title;
         TITLES.put(pos, cut);
         if (Minecraft.getInstance().getConnection() != null) {
             PacketDistributor.sendToServer(new Payloads.Title(pos, cut));
@@ -130,23 +139,45 @@ public final class ArcadeClient {
 
     /** Lo llama la pantalla de juego con cada fotograma propio. */
     static void show(BlockPos pos, EmulatorThread.Frame frame) {
-        if (!pos.equals(using)) return;
-        long now = System.currentTimeMillis();
-        if (now - lastSent < interval - 3) return;
-        lastSent = now;
+        if (!ready(pos)) return;
+        lastSent = System.currentTimeMillis();
 
         Cabinet cabinet = CABINETS.computeIfAbsent(pos, p -> new Cabinet());
         cabinet.screen.upload(frame.pixels(), frame.width(), frame.height(), frame.aspect());
 
-        FrameCodec.Packet packet = encoder.encode(frame.pixels(), frame.width(), frame.height());
-        if (packet == null) return;
+        // Comprimir la imagen cuesta: se hace aparte para no frenar el dibujado del juego
+        int size = frame.width() * frame.height();
+        if (outgoing.length != size) outgoing = new int[size];
+        System.arraycopy(frame.pixels(), 0, outgoing, 0, size);
+        encoding = true;
+        int[] pixels = outgoing;
+        FrameCodec.Encoder current = encoder;
+        int width = frame.width(), height = frame.height();
+        float aspect = frame.aspect();
+        ENCODING.execute(() -> {
+            try {
+                FrameCodec.Packet packet = current.encode(pixels, width, height);
+                if (packet != null) Minecraft.getInstance().execute(() -> send(pos, current, packet, aspect));
+            } finally {
+                encoding = false;
+            }
+        });
+    }
+
+    /** Toca mandar otro fotograma a los demás. */
+    static boolean ready(BlockPos pos) {
+        return pos.equals(using) && !encoding && System.currentTimeMillis() - lastSent >= interval - 3;
+    }
+
+    private static void send(BlockPos pos, FrameCodec.Encoder from, FrameCodec.Packet packet, float aspect) {
+        if (!pos.equals(using) || from != encoder || Minecraft.getInstance().getConnection() == null) return;
         int parts = (packet.data().length + Payloads.CHUNK - 1) / Payloads.CHUNK;
         if (parts > Payloads.MAX_PARTS) return;
         for (int i = 0; i < parts; i++) {
             byte[] chunk = Arrays.copyOfRange(packet.data(), i * Payloads.CHUNK,
                     Math.min(packet.data().length, (i + 1) * Payloads.CHUNK));
             PacketDistributor.sendToServer(new Payloads.Frame(pos, packet.sequence(), packet.keyframe(),
-                    packet.width(), packet.height(), frame.aspect(), i, parts, chunk));
+                    packet.width(), packet.height(), aspect, i, parts, chunk));
         }
     }
 

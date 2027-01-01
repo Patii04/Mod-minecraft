@@ -32,18 +32,29 @@ public class GbaMod {
             ITEMS.register("gba", () -> new GbaItem(new Item.Properties().stacksTo(1)));
 
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
-    public static final DeferredBlock<ArcadeBlock> ARCADE = BLOCKS.register("arcade",
-            () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL).noOcclusion()
-                    // La pantalla encendida alumbra un poco
-                    .lightLevel(state -> state.getValue(ArcadeBlock.LIT)
-                            && state.getValue(ArcadeBlock.HALF) == DoubleBlockHalf.UPPER ? 9 : 0)));
+    // Tres muebles, uno por franja del día. "arcade" es el de noche y conserva su nombre para no perder
+    // las máquinas ya puestas.
+    public static final DeferredBlock<ArcadeBlock> ARCADE = cabinet("arcade");
+    public static final DeferredBlock<ArcadeBlock> ARCADE_MORNING = cabinet("arcade_manana");
+    public static final DeferredBlock<ArcadeBlock> ARCADE_SUNSET = cabinet("arcade_tarde");
     public static final DeferredItem<BlockItem> ARCADE_ITEM = ITEMS.registerSimpleBlockItem(ARCADE);
+    public static final DeferredItem<BlockItem> ARCADE_MORNING_ITEM = ITEMS.registerSimpleBlockItem(ARCADE_MORNING);
+    public static final DeferredItem<BlockItem> ARCADE_SUNSET_ITEM = ITEMS.registerSimpleBlockItem(ARCADE_SUNSET);
+
+    private static DeferredBlock<ArcadeBlock> cabinet(String name) {
+        return BLOCKS.register(name,
+                () -> new ArcadeBlock(BlockBehaviour.Properties.of().strength(2f).sound(SoundType.METAL).noOcclusion()
+                        // La pantalla encendida alumbra un poco
+                        .lightLevel(state -> state.getValue(ArcadeBlock.LIT)
+                                && state.getValue(ArcadeBlock.HALF) == DoubleBlockHalf.UPPER ? 9 : 0)));
+    }
 
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ArcadeBlockEntity>> ARCADE_ENTITY =
             ENTITIES.register("arcade",
-                    () -> BlockEntityType.Builder.of(ArcadeBlockEntity::new, ARCADE.get()).build(null));
+                    () -> BlockEntityType.Builder.of(ArcadeBlockEntity::new,
+                            ARCADE.get(), ARCADE_MORNING.get(), ARCADE_SUNSET.get()).build(null));
 
     public GbaMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
@@ -64,6 +75,8 @@ public class GbaMod {
     private void addToCreativeTab(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(GBA.get());
+            event.accept(ARCADE_MORNING_ITEM.get());
+            event.accept(ARCADE_SUNSET_ITEM.get());
             event.accept(ARCADE_ITEM.get());
         }
     }

@@ -1,4 +1,6 @@
 {
   "item.gbamod.gba": "Game Boy Advance",
-  "block.gbamod.arcade": "M\u00e1quina arcade"
+  "block.gbamod.arcade": "M\u00e1quina arcade (noche)",
+  "block.gbamod.arcade_manana": "M\u00e1quina arcade (ma\u00f1ana)",
+  "block.gbamod.arcade_tarde": "M\u00e1quina arcade (tarde)"
 }

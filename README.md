@@ -65,5 +65,9 @@ la partida del propio juego es más nueva que ese autoguardado, se respeta la pa
 
 ## La máquina arcade
 
-Mide 2,5 bloques: ocupa dos y la marquesina sobresale medio por arriba, así que deja libre el tercer bloque.
-En la marquesina sale la carátula del juego en marcha. Todos los jugadores necesitan la misma versión del mod.
+Hay tres, según el cielo de los laterales: mañana (azul), tarde (naranja) y noche (morada). La de noche se craftea
+como siempre; con un tinte azul claro o naranja se convierte en la de mañana o la de tarde, y con tinte morado
+vuelve a ser de noche. Las tres están en el creativo, en Herramientas.
+
+Miden 2,5 bloques: ocupan dos y la marquesina sobresale medio por arriba, así que deja libre el tercer bloque.
+En el cartel salen quién juega, el juego y su carátula. Todos los jugadores necesitan la misma versión del mod.
